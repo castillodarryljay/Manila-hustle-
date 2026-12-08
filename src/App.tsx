@@ -209,7 +209,8 @@ export default function App() {
 
   const toggleCameraMode = useCallback(() => {
     setCameraMode((prev) => {
-      const next: CameraMode = prev === 'chase' ? 'isometric' : 'chase';
+      const next: CameraMode =
+        prev === 'chase' ? 'pov' : prev === 'pov' ? 'isometric' : 'chase';
       cameraModeRef.current = next;
       setHud(buildHudSnapshot(worldRef.current, progressRef.current, next));
       return next;
@@ -219,9 +220,10 @@ export default function App() {
 
   const commitProgress = useCallback(
     (next: StudentProgressState, triggerToast = true) => {
+      const prevToast = progressRef.current.lastToast;
       progressRef.current = next;
       setProgress(next);
-      if (triggerToast && next.lastToast && next.lastToast !== progress.lastToast) {
+      if (triggerToast && next.lastToast && next.lastToast !== prevToast) {
         showToast(next.lastToast);
       }
       if (next.outcome !== 'none') {
@@ -240,7 +242,7 @@ export default function App() {
         }, 420);
       }
     },
-    [clearInputs, progress.lastToast, showToast]
+    [clearInputs, showToast]
   );
 
   const startFreshRun = useCallback(
@@ -395,8 +397,8 @@ export default function App() {
           jumpJustPressed: pendingJumpRef.current,
           interactJustPressed: pendingInteractRef.current,
           hornJustPressed: pendingHornRef.current,
-          camFwdX: curCamMode === 'chase' ? camFwd.x : 0,
-          camFwdY: curCamMode === 'chase' ? camFwd.z : -1,
+          camFwdX: camFwd.x,
+          camFwdY: camFwd.z,
         };
         pendingJumpRef.current = false;
         pendingInteractRef.current = false;
@@ -449,6 +451,64 @@ export default function App() {
       scheduleNext(didDraw);
     };
 
+    // Multi-touch-safe 360° swipe & mouse-drag camera look on the 3D viewport!
+    let activeLookPointerId: number | null = null;
+    let lastPtrX = 0;
+    let lastPtrY = 0;
+
+    const onPointerDown = (e: PointerEvent) => {
+      if (screenRef.current !== 'playing' || modalRef.current !== 'none') return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (activeLookPointerId !== null) return;
+      activeLookPointerId = e.pointerId;
+      lastPtrX = e.clientX;
+      lastPtrY = e.clientY;
+      try {
+        mountEl.setPointerCapture(e.pointerId);
+      } catch {
+        // Synthetic pointer events may not support capture
+      }
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      if (activeLookPointerId === null || e.pointerId !== activeLookPointerId) return;
+      if (screenRef.current !== 'playing' || modalRef.current !== 'none') {
+        activeLookPointerId = null;
+        return;
+      }
+      const dx = e.clientX - lastPtrX;
+      const dy = e.clientY - lastPtrY;
+      lastPtrX = e.clientX;
+      lastPtrY = e.clientY;
+      if (dx !== 0 || dy !== 0) {
+        scene3d.rotateCameraBySwipe(
+          dx,
+          dy,
+          cameraModeRef.current,
+          Boolean(worldRef.current.player.inVehicleId)
+        );
+        needsRender = true;
+      }
+    };
+
+    const onPointerEnd = (e: PointerEvent) => {
+      if (e.pointerId === activeLookPointerId) {
+        activeLookPointerId = null;
+        try {
+          if (mountEl.hasPointerCapture(e.pointerId)) {
+            mountEl.releasePointerCapture(e.pointerId);
+          }
+        } catch {
+          // Ignore release failures
+        }
+      }
+    };
+
+    mountEl.addEventListener('pointerdown', onPointerDown);
+    mountEl.addEventListener('pointermove', onPointerMove);
+    mountEl.addEventListener('pointerup', onPointerEnd);
+    mountEl.addEventListener('pointercancel', onPointerEnd);
+
     tick(performance.now());
 
     return () => {
@@ -456,6 +516,10 @@ export default function App() {
       window.cancelAnimationFrame(rafId);
       window.clearTimeout(timerId);
       window.removeEventListener('resize', handleResize);
+      mountEl.removeEventListener('pointerdown', onPointerDown);
+      mountEl.removeEventListener('pointermove', onPointerMove);
+      mountEl.removeEventListener('pointerup', onPointerEnd);
+      mountEl.removeEventListener('pointercancel', onPointerEnd);
       scene3d.dispose();
       scene3dRef.current = null;
     };
@@ -785,11 +849,11 @@ export default function App() {
 
   return (
     <main className="relative w-full h-full overflow-hidden bg-[#12161c]">
-      {/* Isolated Full-Viewport 3D HD-Pixel Open World Canvas */}
+      {/* Isolated Full-Viewport 3D HD-Pixel Open World Canvas (Drag/Swipe to look 360°) */}
       <div
         ref={canvasMountRef}
         data-testid="manila-world-canvas"
-        className="fixed inset-0 z-0"
+        className="fixed inset-0 z-0 touch-none cursor-grab active:cursor-grabbing"
       />
 
       {/* Non-intrusive Offline Connectivity Indicator */}

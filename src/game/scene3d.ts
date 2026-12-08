@@ -31,7 +31,7 @@ import {
   StudentProgressState,
   VehicleEntity,
 } from './types';
-import { WorldSimulation } from './worldEngine';
+import { applyCameraSwipeDelta, WorldSimulation } from './worldEngine';
 
 export const WORLD_SCALE = 1 / 12; // 24px tile -> 2.0m in 3D world space
 const TILE_M = TILE_SIZE * WORLD_SCALE; // 2.0m
@@ -114,6 +114,10 @@ export class Manila3DScene {
   private camLook = new THREE.Vector3(129, 1.8, 23);
   // Start facing East-Southeast down open España Blvd: frames Student, parked Sarao Jeepney & U-Belt Clocktower!
   private chaseYaw = 0.16;
+  private lookPitch = 0.04; // vertical look tilt in radians
+  private vehicleLookOffset = 0; // free-look yaw offset while driving
+  private isoYaw = -Math.PI / 2; // North-up default for Isometric, freely rotatable via swipe!
+  private lastSwipeTime = -10;
   private cameraForwardXZ = { x: Math.cos(0.16), z: Math.sin(0.16) };
   private wasTitleTour = true;
   private lastCameraMode: CameraMode = 'chase';
@@ -1572,9 +1576,9 @@ export class Manila3DScene {
       rig.taillightMat.emissiveIntensity = v.drifting || isDark ? 2.0 : 0.4;
     }
 
-    // Sync Customizable 3D HD-Pixel Student
+    // Sync Customizable 3D HD-Pixel Student (hidden when driving OR in First-Person POV mode!)
     const p = world.player;
-    if (p.inVehicleId) {
+    if (p.inVehicleId || (cameraMode === 'pov' && !isTitleTour)) {
       this.studentRig.root.visible = false;
     } else {
       this.studentRig.root.visible = true;
@@ -1672,6 +1676,54 @@ export class Manila3DScene {
     }
   }
 
+  /**
+   * Smooth 360° touch-swipe & mouse-drag camera look across Chase, First-Person POV, and Isometric views!
+   */
+  public rotateCameraBySwipe(
+    deltaX: number,
+    deltaY: number,
+    cameraMode: CameraMode,
+    inVehicle: boolean
+  ): void {
+    this.lastSwipeTime = this.elapsed;
+    if (cameraMode === 'isometric') {
+      const next = applyCameraSwipeDelta(this.isoYaw, this.lookPitch, deltaX, -deltaY, -0.25, 0.35, 0.006);
+      this.isoYaw = next.yaw;
+      this.lookPitch = next.pitch;
+      return;
+    }
+
+    if (inVehicle) {
+      const minP = cameraMode === 'pov' ? -0.25 : -0.3;
+      const maxP = cameraMode === 'pov' ? 0.45 : 0.48;
+      const next = applyCameraSwipeDelta(
+        this.vehicleLookOffset,
+        this.lookPitch,
+        deltaX,
+        -deltaY,
+        minP,
+        maxP,
+        0.0068
+      );
+      this.vehicleLookOffset = next.yaw;
+      this.lookPitch = next.pitch;
+    } else {
+      const minP = cameraMode === 'pov' ? -0.45 : -0.3;
+      const maxP = cameraMode === 'pov' ? 0.68 : 0.45;
+      const next = applyCameraSwipeDelta(
+        this.chaseYaw,
+        this.lookPitch,
+        deltaX,
+        -deltaY,
+        minP,
+        maxP,
+        0.0068
+      );
+      this.chaseYaw = next.yaw;
+      this.lookPitch = next.pitch;
+    }
+  }
+
   private updateCamera(
     world: WorldSimulation,
     isTitleTour: boolean,
@@ -1684,6 +1736,17 @@ export class Manila3DScene {
     const snapNow = this.wasTitleTour !== isTitleTour || this.lastCameraMode !== cameraMode;
     this.wasTitleTour = isTitleTour;
     this.lastCameraMode = cameraMode;
+
+    const activeVeh = world.player.inVehicleId
+      ? world.vehicles.find((v) => v.id === world.player.inVehicleId) ?? null
+      : null;
+
+    // Gentle auto-recenter for vehicle free-look offset after 2.4s of active driving without swiping
+    if (activeVeh && activeVeh.speed > 45 && this.elapsed - this.lastSwipeTime > 2.4) {
+      this.vehicleLookOffset *= Math.exp(-2.8 * dt);
+    } else if (!activeVeh) {
+      this.vehicleLookOffset = 0;
+    }
 
     if (isTitleTour) {
       // Sweeping low-altitude 3D aerial tour across Metro Manila landmarks
@@ -1698,68 +1761,124 @@ export class Manila3DScene {
       targetLook.set(cx, 3.2, cz);
       targetFov = 46;
       this.cameraForwardXZ = { x: 0, z: -1 };
-    } else if (cameraMode === 'chase') {
-      const activeVeh = world.player.inVehicleId
-        ? world.vehicles.find((v) => v.id === world.player.inVehicleId) ?? null
-        : null;
-
+    } else if (cameraMode === 'pov') {
+      // TRUE FIRST-PERSON POV CAMERA (On-foot Eye-Level OR Vehicle Hood/Dashcam POV!)
       if (activeVeh) {
-        // Dynamic 3D GTA Third-Person Chase Cam behind the driven Jeepney/Tricycle/Taxi!
+        this.chaseYaw = activeVeh.angle;
+        const lookYaw = activeVeh.angle + this.vehicleLookOffset;
+        const vfx = Math.cos(activeVeh.angle);
+        const vfz = Math.sin(activeVeh.angle);
+        const lfx = Math.cos(lookYaw);
+        const lfz = Math.sin(lookYaw);
+        const vx = activeVeh.x * WORLD_SCALE;
+        const vz = activeVeh.y * WORLD_SCALE;
+        const speedFrac = Math.min(1, activeVeh.speed / Math.max(1, activeVeh.maxSpeed));
+
+        // Position at front windshield/dash looking out over the chrome Sarao Jeepney hood!
+        const forwardOff =
+          activeVeh.kind === 'jeepney'
+            ? 0.88
+            : activeVeh.kind === 'uv_express'
+            ? 1.15
+            : activeVeh.kind === 'taxi'
+            ? 0.55
+            : 0.35;
+        const eyeY =
+          (activeVeh.kind === 'jeepney' || activeVeh.kind === 'uv_express' ? 1.54 : 1.32) +
+          activeVeh.bounceY * WORLD_SCALE;
+
+        targetPos.set(vx + vfx * forwardOff, eyeY, vz + vfz * forwardOff);
+        const pitchTotal = this.lookPitch - activeVeh.pitch * 0.45;
+        const cosP = Math.cos(pitchTotal);
+        targetLook.set(
+          targetPos.x + lfx * cosP * 14,
+          Math.max(0.25, targetPos.y + Math.sin(pitchTotal) * 14),
+          targetPos.z + lfz * cosP * 14
+        );
+        targetFov = 68 + speedFrac * 7 + (activeVeh.drifting ? 4 : 0);
+        this.cameraForwardXZ = { x: lfx, z: lfz };
+      } else {
+        const px = world.player.x * WORLD_SCALE;
+        const pz = world.player.y * WORLD_SCALE;
+        const py = world.player.zHeight * WORLD_SCALE;
+        const walkBob =
+          world.player.zHeight <= 0.5 ? Math.sin(world.player.walkDist * 0.34) * 0.05 : 0;
+        const eyeY = 1.62 + py + walkBob;
+        const fx = Math.cos(this.chaseYaw);
+        const fz = Math.sin(this.chaseYaw);
+        const cosP = Math.cos(this.lookPitch);
+
+        targetPos.set(px, eyeY, pz);
+        targetLook.set(
+          px + fx * cosP * 12,
+          Math.max(0.15, eyeY + Math.sin(this.lookPitch) * 12),
+          pz + fz * cosP * 12
+        );
+        targetFov = 66;
+        this.cameraForwardXZ = { x: fx, z: fz };
+      }
+    } else if (cameraMode === 'chase') {
+      if (activeVeh) {
+        // Dynamic 3D GTA Third-Person Chase Cam behind the driven Jeepney/Tricycle/Taxi + 360° Swipe Look!
         let diff = activeVeh.angle - this.chaseYaw;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
         this.chaseYaw += diff * Math.min(1, dt * 4.5);
 
-        const fx = Math.cos(this.chaseYaw);
-        const fz = Math.sin(this.chaseYaw);
+        const viewYaw = this.chaseYaw + this.vehicleLookOffset;
+        const fx = Math.cos(viewYaw);
+        const fz = Math.sin(viewYaw);
         const vx = activeVeh.x * WORLD_SCALE;
         const vz = activeVeh.y * WORLD_SCALE;
         const speedFrac = Math.min(1, activeVeh.speed / Math.max(1, activeVeh.maxSpeed));
 
-        targetPos.set(
-          vx - fx * (8.8 + speedFrac * 2.0),
-          4.9 + speedFrac * 0.5,
-          vz - fz * (8.8 + speedFrac * 2.0)
-        );
+        const camDist = 8.8 + speedFrac * 2.0;
+        const camHeight = Math.max(2.6, Math.min(9.2, 4.9 + speedFrac * 0.5 - this.lookPitch * 4.5));
+        targetPos.set(vx - fx * camDist, camHeight, vz - fz * camDist);
         this.resolveCameraOcclusion(vx, 1.5, vz, targetPos);
-        targetLook.set(vx + fx * 6.5, 1.8, vz + fz * 6.5);
+        targetLook.set(vx + fx * 6.5, 1.8 + this.lookPitch * 4.0, vz + fz * 6.5);
         targetFov = 50 + speedFrac * 8 + (activeVeh.drifting ? 4 : 0);
         this.cameraForwardXZ = { x: fx, z: fz };
       } else {
-        // Third-person over-the-shoulder 3D Chase view on foot!
-        // Looking down España Blvd frames Student + parked Sarao Jeepney + U-Belt Clocktower cleanly!
+        // Third-person over-the-shoulder 3D Chase view on foot with 360° swipe/drag orbit!
         const px = world.player.x * WORLD_SCALE;
         const pz = world.player.y * WORLD_SCALE;
         const py = world.player.zHeight * WORLD_SCALE;
         const fx = Math.cos(this.chaseYaw);
         const fz = Math.sin(this.chaseYaw);
-        targetPos.set(px - fx * 6.8, 4.6 + py * 0.45, pz - fz * 6.8);
+
+        const camHeight = Math.max(2.3, Math.min(8.4, 4.6 + py * 0.45 - this.lookPitch * 4.2));
+        targetPos.set(px - fx * 6.8, camHeight, pz - fz * 6.8);
         this.resolveCameraOcclusion(px, 1.4 + py, pz, targetPos);
-        targetLook.set(px + fx * 6.0, 1.75 + py * 0.35, pz + fz * 6.0);
+        targetLook.set(px + fx * 6.0, 1.75 + py * 0.35 + this.lookPitch * 4.2, pz + fz * 6.0);
         targetFov = 50;
         this.cameraForwardXZ = { x: fx, z: fz };
       }
     } else {
-      // High-Angle 3D Isometric GTA Diorama View (North-Up, high enough to clear U-Belt rooftops!)
+      // High-Angle 3D Isometric GTA Diorama View (360° swipe-rotatable around the player!)
       const px = world.player.x * WORLD_SCALE;
       const pz = world.player.y * WORLD_SCALE;
-      targetPos.set(px + 5.5, 27.5, pz + 14.5);
-      targetLook.set(px, 1.0, pz - 1.2);
+      const fx = Math.cos(this.isoYaw);
+      const fz = Math.sin(this.isoYaw);
+      const isoDist = 15.8;
+      const isoHeight = Math.max(20.0, Math.min(34.0, 27.5 - this.lookPitch * 10.0));
+      targetPos.set(px - fx * isoDist, isoHeight, pz - fz * isoDist);
+      targetLook.set(px + fx * 1.4, 1.0, pz + fz * 1.4);
       targetFov = 42;
-      this.cameraForwardXZ = { x: 0, z: -1 };
+      this.cameraForwardXZ = { x: fx, z: fz };
     }
 
-    // Snap immediately when entering gameplay from title/autostart, otherwise smooth-damp
-    if (snapNow || this.elapsed < 0.12) {
+    // In POV mode, snap tightly to head/hood so there's zero motion-sick lag!
+    if (snapNow || this.elapsed < 0.12 || cameraMode === 'pov') {
       this.camPos.copy(targetPos);
       this.camLook.copy(targetLook);
     } else {
-      const smooth = 1 - Math.exp(-9.0 * dt);
+      const smooth = 1 - Math.exp(-10.5 * dt);
       this.camPos.lerp(targetPos, smooth);
       this.camLook.lerp(targetLook, smooth);
     }
 
-    const shake = world.trauma * world.trauma * 0.65;
+    const shake = world.trauma * world.trauma * (cameraMode === 'pov' ? 0.25 : 0.65);
     const sx = shake > 0.01 ? (Math.random() - 0.5) * shake : 0;
     const sy = shake > 0.01 ? (Math.random() - 0.5) * shake : 0;
 
@@ -1767,7 +1886,7 @@ export class Manila3DScene {
     this.camera.lookAt(this.camLook);
 
     if (Math.abs(this.camera.fov - targetFov) > 0.05) {
-      this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 6);
+      this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 8);
       this.camera.updateProjectionMatrix();
     }
   }

@@ -328,6 +328,45 @@ export function stepPlayerJumpPhysics(
 }
 
 /**
+ * Pure 360° touch-swipe / mouse-drag camera look helper (unit-tested!)
+ */
+export function applyCameraSwipeDelta(
+  yaw: number,
+  pitch: number,
+  deltaX: number,
+  deltaY: number,
+  minPitch = -0.35,
+  maxPitch = 0.55,
+  sensitivity = 0.0065
+): { yaw: number; pitch: number } {
+  let nextYaw = yaw + deltaX * sensitivity;
+  while (nextYaw > Math.PI) nextYaw -= Math.PI * 2;
+  while (nextYaw < -Math.PI) nextYaw += Math.PI * 2;
+  const nextPitch = Math.max(minPitch, Math.min(maxPitch, pitch + deltaY * sensitivity * 0.75));
+  return { yaw: nextYaw, pitch: nextPitch };
+}
+
+/**
+ * Projects screen-space WASD / D-pad input onto world XZ using the active camera's forward vector (unit-tested!)
+ */
+export function projectInputByCamera(
+  rawFwd: number,
+  rawRight: number,
+  camFwdX: number,
+  camFwdY: number
+): { ix: number; iy: number } {
+  const mag = Math.hypot(camFwdX, camFwdY) || 1;
+  const cfx = camFwdX / mag;
+  const cfy = camFwdY / mag;
+  const crx = -cfy;
+  const cry = cfx;
+  return {
+    ix: cfx * rawFwd + crx * rawRight,
+    iy: cfy * rawFwd + cry * rawRight,
+  };
+}
+
+/**
  * Pure rigid-body arcade vehicle physics with lateral grip, handbrake drift & suspension pitch/roll (unit-tested!)
  */
 export function stepVehicleDrivePhysics(
@@ -727,13 +766,12 @@ export function stepWorldSimulation(
 
   const rawRight = (input.right ? 1 : 0) - (input.left ? 1 : 0);
   const rawFwd = (input.up ? 1 : 0) - (input.down ? 1 : 0);
-  const cfx = input.camFwdX ?? 0;
-  const cfy = input.camFwdY ?? -1;
-  // Camera right vector on XZ plane (forward x up = (-cfy, cfx))
-  const crx = -cfy;
-  const cry = cfx;
-  const ix = cfx * rawFwd + crx * rawRight;
-  const iy = cfy * rawFwd + cry * rawRight;
+  const { ix, iy } = projectInputByCamera(
+    rawFwd,
+    rawRight,
+    input.camFwdX ?? 0,
+    input.camFwdY ?? -1
+  );
 
   if (activeVehicle) {
     const flooded =

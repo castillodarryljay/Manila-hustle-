@@ -189,3 +189,24 @@ test('3D vehicle physics supports acceleration, handbrake drifting, and suspensi
   assert.ok(maxRoll > 0.02);
 });
 
+test('360° swipe camera look wraps yaw cleanly and clamps vertical pitch', async () => {
+  const { applyCameraSwipeDelta, projectInputByCamera } = await import('./worldEngine');
+
+  // Swiping right rotates yaw positively and wraps across +PI to -PI
+  const wrapped = applyCameraSwipeDelta(Math.PI - 0.05, 0, 100, 0, -0.4, 0.6, 0.01);
+  assert.ok(wrapped.yaw < 0 && wrapped.yaw > -Math.PI);
+
+  // Vertical pitch stays safely clamped within [minPitch, maxPitch]
+  const clampedUp = applyCameraSwipeDelta(0, 0.5, 0, 500, -0.4, 0.6, 0.01);
+  assert.equal(clampedUp.pitch, 0.6);
+  const clampedDown = applyCameraSwipeDelta(0, -0.3, 0, -500, -0.4, 0.6, 0.01);
+  assert.equal(clampedDown.pitch, -0.4);
+
+  // Camera-relative movement: facing East (+1, 0), pressing Forward moves East (+1, 0) & Right moves South (0, +1)
+  const fwdEast = projectInputByCamera(1, 0, 1, 0);
+  assert.ok(Math.abs(fwdEast.ix - 1) < 1e-6 && Math.abs(fwdEast.iy) < 1e-6);
+  const rightFromEast = projectInputByCamera(0, 1, 1, 0);
+  assert.ok(Math.abs(rightFromEast.ix) < 1e-6 && Math.abs(rightFromEast.iy - 1) < 1e-6);
+});
+
+

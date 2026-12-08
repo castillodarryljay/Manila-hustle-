@@ -175,7 +175,11 @@ export const GameHud: React.FC<GameHudProps> = ({
               }}
               className="hidden sm:inline-flex pixel-btn bg-slate-900/95 hover:bg-slate-800 text-emerald-300 border-slate-500 px-2.5 py-1.5 text-[11px] font-pixel cursor-pointer whitespace-nowrap"
             >
-              {hud.cameraMode === 'chase' ? '3D Cam [C]' : 'Iso Cam [C]'}
+              {hud.cameraMode === 'chase'
+                ? '3D Cam [C]'
+                : hud.cameraMode === 'pov'
+                ? 'POV Cam [C]'
+                : 'Iso Cam [C]'}
             </button>
             <button
               type="button"
@@ -249,7 +253,11 @@ export const GameHud: React.FC<GameHudProps> = ({
                 }}
                 className="sm:hidden text-[9px] font-pixel text-emerald-300 cursor-pointer"
               >
-                {hud.cameraMode === 'chase' ? 'CAM:3D' : 'CAM:ISO'}
+                {hud.cameraMode === 'chase'
+                  ? 'CAM:3D'
+                  : hud.cameraMode === 'pov'
+                  ? 'CAM:POV'
+                  : 'CAM:ISO'}
               </button>
               <button
                 type="button"
@@ -301,7 +309,7 @@ export const GameHud: React.FC<GameHudProps> = ({
           )}
 
           {showTouchPad && (
-            <div className="grid grid-cols-3 gap-1 w-32 h-32 select-none">
+            <div className="grid grid-cols-3 gap-1 w-32 h-32 select-none touch-none">
               <div />
               <button
                 type="button"
@@ -363,7 +371,7 @@ export const GameHud: React.FC<GameHudProps> = ({
         {/* Bottom-Right: Mobile Action Buttons + Live NCR Minimap */}
         <div className="flex flex-col items-end gap-2 pointer-events-auto">
           {showTouchPad && (
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 touch-none">
               <button
                 type="button"
                 aria-label={hud.inVehicle ? 'Drift Handbrake' : 'Jump'}

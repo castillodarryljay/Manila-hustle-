@@ -135,7 +135,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       {/* Single flat borderless control-hint line in bottom safe margin */}
       <div className="relative z-10 px-6 sm:px-12 pb-5 pt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300/90 font-mono-num">
         <span>
-          WASD Move/Drive · Space Jump/Drift · E Enter/Interact · H Horn · C Camera · M Map · R Radio · Tab Portal · Esc Pause
+          WASD Move/Drive · Drag/Swipe 360° Look · C Camera (3D/POV/Iso) · Space Jump/Drift · E Interact · H Horn · M Map · R Radio · Tab Portal
         </span>
         <span className="text-amber-300/90">Press Enter or Space to Start</span>
       </div>

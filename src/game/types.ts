@@ -237,7 +237,7 @@ export interface TrafficCongestionMap {
   buendia: number;
 }
 
-export type CameraMode = 'chase' | 'isometric';
+export type CameraMode = 'chase' | 'pov' | 'isometric';
 
 export interface PlayerEntity {
   x: number;
