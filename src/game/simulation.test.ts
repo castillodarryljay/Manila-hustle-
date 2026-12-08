@@ -153,16 +153,16 @@ test('ANTI-CHEAT: classes enforce school hours (7AM-8PM), max 2/day, and quiz ac
   // Nighttime at 10 PM -> blocked!
   assert.equal(canAttendClass({ ...state, hour: 22 }).ok, false);
 
-  // Attend Class 1 (Correct Answer -> +11 Academics)
+  // Attend Class 1 at 7:30 AM (Morning Prep, Correct Answer -> +11 Academics, advances to 9:30 AM)
   const beforeAcad = state.academics;
   state = attendClassWithQuiz(state, 'ubelt_campus', true);
   assert.equal(state.academics, Math.min(100, beforeAcad + 11));
   assert.equal(state.dailyCaps.classesAttended, 1);
 
-  // Attend Class 2 (Wrong Answer -> +5 Academics)
+  // Attend Class 2 at 9:30 AM (Active AM Major Class block, Wrong Answer -> +5 + 2 On-Time Bonus = +7)
   const afterClass1 = state.academics;
   state = attendClassWithQuiz(state, 'ubelt_campus', false);
-  assert.equal(state.academics, Math.min(100, afterClass1 + 5));
+  assert.equal(state.academics, Math.min(100, afterClass1 + 7));
   assert.equal(state.dailyCaps.classesAttended, 2);
 
   // Class 3 on the same day -> BLOCKED!
@@ -269,6 +269,7 @@ test('sleepAtDorm advances cleanly to 6:30 AM next morning and resets daily caps
       datesHad: 1,
       minigamesPlayed: 2,
       dormStudiedToday: true,
+      libraryStudiedToday: true,
       unwoundToday: true,
       sleptToday: false,
     },

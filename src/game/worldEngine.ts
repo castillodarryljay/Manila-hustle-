@@ -1,8 +1,11 @@
 import {
+  ActiveMapId,
   Landmark,
   LrtTrainEntity,
+  NpcEntity,
   PlayerEntity,
   RoadCorridorId,
+  SchoolZone,
   StudentProgressState,
   TrafficCongestionMap,
   VehicleEntity,
@@ -10,6 +13,7 @@ import {
 } from './types';
 import {
   getCorridorAt,
+  getLandmarkById,
   isDrivableTile,
   isWorldPointFlooded,
   isWorldPointSolid,
@@ -22,6 +26,14 @@ import {
   WORLD_WIDTH,
   getTileAt,
 } from './manilaMap';
+import {
+  createSchoolNpcs,
+  isSchoolPointSolid,
+  SCHOOL_HEIGHT,
+  SCHOOL_SPAWN,
+  SCHOOL_WIDTH,
+  SCHOOL_ZONES,
+} from './schoolMap';
 import { computeMetroCongestion } from './simulation';
 import { audioEngine } from './audio';
 
@@ -53,8 +65,12 @@ export interface InputState {
 }
 
 export interface WorldSimulation {
+  activeMap: ActiveMapId;
+  savedManilaPos: { x: number; y: number };
   player: PlayerEntity;
   vehicles: VehicleEntity[];
+  npcs: NpcEntity[];
+  schoolNpcs: NpcEntity[];
   lrtTrain: LrtTrainEntity;
   cameraX: number;
   cameraY: number;
@@ -67,6 +83,8 @@ export interface WorldSimulation {
   congestion: TrafficCongestionMap;
   nearbyVehicle: VehicleEntity | null;
   nearbyLandmark: Landmark | null;
+  nearbyNpc: NpcEntity | null;
+  nearbySchoolZone: SchoolZone | null;
   timeAccumulatorSec: number;
   eventCooldownSec: number;
 }
@@ -74,6 +92,8 @@ export interface WorldSimulation {
 const PARTICLE_POOL_SIZE = 200;
 const GRAVITY_PX = -420; // crisp arcade gravity (world px/s^2)
 const JUMP_VELOCITY_PX = 165;
+// Realistic PH school-day pacing: 75 real seconds per in-game hour (3.75x slower than before!)
+export const REAL_SECONDS_PER_GAME_HOUR = 75;
 
 const JEEPNEY_PALETTES: Array<[string, string, string]> = [
   ['#f59e0b', '#dc2626', 'QUIAPO-ESPANA'],
@@ -149,11 +169,286 @@ function createVehicle(
     accentColor,
     signboard,
     isPlayerDriven: false,
+    parkedByPlayer: id === 'v_starter_jeep' || id === 'v_starter_trike',
     aiAxis,
     aiDir,
     corridor,
     honkCooldown: 2 + (paletteIdx % 4),
   };
+}
+
+function createManilaNpcs(): NpcEntity[] {
+  const mk = (
+    id: string,
+    name: string,
+    role: string,
+    tx: number,
+    ty: number,
+    patrolAxis: 'h' | 'v' | 'none',
+    patrolRangeTiles: number,
+    skinTone: string,
+    hairColor: string,
+    shirtColor: string,
+    pantsColor: string,
+    hasBackpack: boolean,
+    greeting: string,
+    tip: string,
+    romanceId?: 'maya' | 'kenji' | 'trixie'
+  ): NpcEntity => ({
+    id,
+    name,
+    role,
+    x: (tx + 0.5) * TILE_SIZE,
+    y: (ty + 0.5) * TILE_SIZE,
+    homeX: (tx + 0.5) * TILE_SIZE,
+    homeY: (ty + 0.5) * TILE_SIZE,
+    facingX: 0,
+    facingY: 1,
+    walkDist: 0,
+    speed: patrolAxis === 'none' ? 0 : 28,
+    patrolAxis,
+    patrolDir: 1,
+    patrolRange: patrolRangeTiles * TILE_SIZE,
+    pauseTimer: 0,
+    skinTone,
+    hairColor,
+    shirtColor,
+    pantsColor,
+    hasBackpack,
+    greeting,
+    tip,
+    romanceId,
+  });
+
+  return [
+    mk(
+      'm_aling_nena',
+      'Aling Nena',
+      'Sampaloc Landlady',
+      60.2,
+      9.4,
+      'none',
+      0,
+      '#c68642',
+      '#334155',
+      '#d97706',
+      '#1e293b',
+      false,
+      'Magandang araw, anak! Huwag kalimutan ang payong, biglang umuulan sa España!',
+      'Pay your weekly bedspace rent right here at Sampaloc Dorm before Day 7.'
+    ),
+    mk(
+      'm_taho_vendor',
+      'Mang Tony',
+      'Taho Vendor',
+      64.5,
+      9.4,
+      'h',
+      2.5,
+      '#b87a4b',
+      '#1f1713',
+      '#f8fafc',
+      '#334155',
+      false,
+      'Tahoooo! Mainit-init pa! Pampagising bago pumasok sa U-Belt!',
+      'Morning classes start 8:30 AM on weekdays—walking inside U-Belt Campus unlocks Room 201 and the Canteen!'
+    ),
+    mk(
+      'm_espana_student1',
+      'Marco',
+      'U-Belt Commuter',
+      58.0,
+      13.1,
+      'h',
+      4.5,
+      '#d9a072',
+      '#111827',
+      '#1d4ed8',
+      '#1e293b',
+      true,
+      'Sabay na tayo papuntang U-Belt! Walk right up to the campus gate to go inside.',
+      'Pro tip: You can drive the parked Sarao Jeepney or take the ₱13 student jeepney along España.'
+    ),
+    mk(
+      'm_ubelt_student2',
+      'Clarisse',
+      'Accountancy Junior',
+      52.2,
+      16.2,
+      'h',
+      3.0,
+      '#e2b591',
+      '#271c19',
+      '#be123c',
+      '#1e293b',
+      true,
+      'Ang daming estudyante sa courtyard ngayon! Pumasok ka na sa U-Belt Campus!',
+      'Inside the school map, you can visit Room 201, Registrar, Library, and the ₱55 Canteen.'
+    ),
+    mk(
+      'm_quiapo_barker',
+      'Kuya Boy',
+      'Quiapo Jeepney Barker',
+      34.6,
+      24.4,
+      'none',
+      0,
+      '#b87a4b',
+      '#111827',
+      '#eab308',
+      '#0f172a',
+      false,
+      'España! Taft! Divisoria! Sakay na, maluwag pa — estudyante diskwento!',
+      'Need quick cash? Play Bayad Po! Jeepney Sukli Rush right here at Quiapo Hub.'
+    ),
+    mk(
+      'm_divisoria_tindera',
+      'Ate Ging',
+      'Divisoria Karinderya',
+      24.0,
+      25.4,
+      'h',
+      2.0,
+      '#c68642',
+      '#1f1713',
+      '#dc2626',
+      '#334155',
+      false,
+      'Mura lang dito sa Divisoria! Siomai rice, gulaman, at school supplies!',
+      'Eat before your Energy drops below 25 so you never risk burnout in Manila traffic.'
+    ),
+    mk(
+      'm_recto_xerox',
+      'Kuya Rey',
+      'Recto Bookbinder',
+      38.0,
+      9.4,
+      'none',
+      0,
+      '#c68642',
+      '#1e293b',
+      '#0284c7',
+      '#0f172a',
+      false,
+      'Thesis binding? Reviewer xerox? Mabilis dito sa Recto Ave!',
+      'Take the Recto Tutor side hustle and deliver reviewers to U-Belt Campus for easy cash.'
+    ),
+    mk(
+      'm_maya_npc',
+      'Maya Santos',
+      'Honor Student · BSCS',
+      23.8,
+      40.5,
+      'h',
+      1.8,
+      '#e6be9a',
+      '#271c19',
+      '#ec4899',
+      '#1e293b',
+      true,
+      'Hey! Love studying here by the Intramuros walls—it’s so peaceful compared to España.',
+      'Hang out with Maya at Intramuros Cafe to boost Romance, Social, and +4 bonus Academics!',
+      'maya'
+    ),
+    mk(
+      'm_kenji_npc',
+      'Kenji Reyes',
+      'Indie Guitarist',
+      45.5,
+      63.0,
+      'h',
+      1.8,
+      '#d9a072',
+      '#111827',
+      '#10b981',
+      '#0f172a',
+      true,
+      'Yo! Acoustic set later here at Vito Cruz Lounge—drop by after dismissal!',
+      'Hanging out with Kenji boosts Social & Energy after a stressful school week.',
+      'kenji'
+    ),
+    mk(
+      'm_trixie_npc',
+      'Trixie Lim',
+      'Student Photojournalist',
+      16.2,
+      61.0,
+      'v',
+      2.2,
+      '#f1c8a5',
+      '#3f2212',
+      '#f59e0b',
+      '#1e293b',
+      true,
+      'Golden hour at Manila Baywalk hits different after midterms! Want some fishballs?',
+      'Visit Manila Baywalk around 5:00 PM for the iconic golden sunset and Tusok-Tusok mini-game.',
+      'trixie'
+    ),
+    mk(
+      'm_luneta_jogger',
+      'Sir Alex',
+      'Luneta Jogger',
+      25.2,
+      44.0,
+      'h',
+      3.5,
+      '#b87a4b',
+      '#1f1713',
+      '#16a34a',
+      '#1e293b',
+      false,
+      'Breathe in the Rizal Park breeze! Free way to clear your head after exams.',
+      'Unwinding at Luneta Park is free and restores +18 Energy and +6 Social once per day.'
+    ),
+    mk(
+      'm_makati_worker',
+      'Ms. Carla',
+      'Makati BPO Team Lead',
+      70.5,
+      57.0,
+      'h',
+      2.5,
+      '#e2b591',
+      '#1f1713',
+      '#334155',
+      '#0f172a',
+      false,
+      'Ayala Ave rush hour is wild—good thing our night-shift student interns earn big!',
+      'Makati BPO & BGC Cafe offer some of the highest-paying cross-city side hustles.'
+    ),
+    mk(
+      'm_up_iskolar',
+      'Dante',
+      'UP Diliman Iskolar',
+      98.5,
+      16.8,
+      'h',
+      3.5,
+      '#d9a072',
+      '#111827',
+      '#7f1d1d',
+      '#1e293b',
+      true,
+      'Padayon, Iskolar! Keep your GWA sharp to protect your scholarship grant.',
+      'Remember: Sundays and PH National Holidays are Walang Pasok—great days to catch up!'
+    ),
+    mk(
+      'm_cubao_commuter',
+      'Liza',
+      'Cubao Commuter',
+      78.0,
+      17.0,
+      'h',
+      2.5,
+      '#d8a47f',
+      '#1f1713',
+      '#9333ea',
+      '#1e293b',
+      true,
+      'EDSA traffic gets heavy around 8 AM and 6:30 PM—LRT-1 along Taft is way faster!',
+      'Check live traffic congestion on the bottom-left HUD before starting a long commute.'
+    ),
+  ];
 }
 
 export function createInitialWorld(): WorldSimulation {
@@ -214,6 +509,8 @@ export function createInitialWorld(): WorldSimulation {
   }));
 
   return {
+    activeMap: 'manila',
+    savedManilaPos: { x: PLAYER_SPAWN.x, y: PLAYER_SPAWN.y },
     player: {
       x: PLAYER_SPAWN.x,
       y: PLAYER_SPAWN.y,
@@ -231,11 +528,13 @@ export function createInitialWorld(): WorldSimulation {
       hitFlash: 0,
     },
     vehicles,
+    npcs: createManilaNpcs(),
+    schoolNpcs: createSchoolNpcs(),
     lrtTrain: {
       x: 37.5 * TILE_SIZE,
       y: 22 * TILE_SIZE,
       dir: 1,
-      speed: 220,
+      speed: 175,
     },
     cameraX: PLAYER_SPAWN.x,
     cameraY: PLAYER_SPAWN.y,
@@ -248,9 +547,219 @@ export function createInitialWorld(): WorldSimulation {
     congestion: computeMetroCongestion(7.5, 'clear'),
     nearbyVehicle: null,
     nearbyLandmark: null,
+    nearbyNpc: null,
+    nearbySchoolZone: null,
     timeAccumulatorSec: 0,
-    eventCooldownSec: 38,
+    eventCooldownSec: 145,
   };
+}
+
+/**
+ * Transitions the player cleanly into the separate 3D U-Belt State University interior map!
+ */
+export function enterSchoolMap(world: WorldSimulation): void {
+  if (world.activeMap === 'school') return;
+  // Safely park any driven vehicle first
+  if (world.player.inVehicleId) {
+    exitPlayerVehicle(world);
+  }
+  const campus = getLandmarkById('ubelt_campus');
+  world.savedManilaPos = { x: campus.interactX, y: campus.interactY };
+  world.activeMap = 'school';
+  world.player.x = SCHOOL_SPAWN.x;
+  world.player.y = SCHOOL_SPAWN.y;
+  world.player.zHeight = 0;
+  world.player.vx = 0;
+  world.player.vy = 0;
+  world.player.vz = 0;
+  world.player.facingX = 0;
+  world.player.facingY = -1; // Face North into the sunny Campus Courtyard!
+  world.cameraX = SCHOOL_SPAWN.x;
+  world.cameraY = SCHOOL_SPAWN.y;
+  world.nearbyLandmark = null;
+  world.nearbyVehicle = null;
+  world.nearbyNpc = null;
+  world.nearbySchoolZone = null;
+}
+
+/**
+ * Exits the 3D School Campus map cleanly back to the U-Belt State University gate on España/Recto!
+ */
+export function exitSchoolMap(world: WorldSimulation): void {
+  if (world.activeMap === 'manila') return;
+  const campus = getLandmarkById('ubelt_campus');
+  world.activeMap = 'manila';
+  world.player.x = world.savedManilaPos.x || campus.interactX;
+  world.player.y = world.savedManilaPos.y || campus.interactY;
+  world.player.zHeight = 0;
+  world.player.vx = 0;
+  world.player.vy = 0;
+  world.player.vz = 0;
+  world.player.facingX = 0;
+  world.player.facingY = -1;
+  world.cameraX = world.player.x;
+  world.cameraY = world.player.y;
+  world.nearbyLandmark = campus;
+  world.nearbyVehicle = null;
+  world.nearbyNpc = null;
+  world.nearbySchoolZone = null;
+}
+
+/**
+ * Pure, bug-free vehicle exit handler (unit-tested!).
+ * Applies a full handbrake stop, marks vehicle parkedByPlayer so AI NEVER hijacks and crashes it,
+ * and places the student cleanly beside the open door without colliding with walls or nearby traffic.
+ */
+export function exitPlayerVehicle(world: WorldSimulation): boolean {
+  const player = world.player;
+  if (!player.inVehicleId) return false;
+  const activeVehicle = world.vehicles.find((v) => v.id === player.inVehicleId);
+  if (!activeVehicle) {
+    player.inVehicleId = null;
+    return false;
+  }
+
+  // Full handbrake stop & park so vehicle NEVER lunges forward or crashes after exiting!
+  activeVehicle.isPlayerDriven = false;
+  activeVehicle.parkedByPlayer = true;
+  activeVehicle.drifting = false;
+  activeVehicle.vx = 0;
+  activeVehicle.vy = 0;
+  activeVehicle.speed = 0;
+  activeVehicle.pitch = 0;
+  activeVehicle.roll = 0;
+  activeVehicle.bounceY = 0;
+
+  // Test perpendicular left/right doors first relative to vehicle heading, then rear/front
+  const cosA = Math.cos(activeVehicle.angle);
+  const sinA = Math.sin(activeVehicle.angle);
+  const leftX = -sinA;
+  const leftY = cosA;
+  const candidates: Array<[number, number]> = [
+    [leftX * 26, leftY * 26],
+    [-leftX * 26, -leftY * 26],
+    [leftX * 34, leftY * 34],
+    [-leftX * 34, -leftY * 34],
+    [-cosA * 32, -sinA * 32],
+    [cosA * 32, sinA * 32],
+    [0, -28],
+    [0, 28],
+    [-28, 0],
+    [28, 0],
+  ];
+
+  const isSpotBlockedByOtherVehicle = (ex: number, ey: number): boolean => {
+    for (const other of world.vehicles) {
+      if (other.id === activeVehicle.id) continue;
+      if (Math.hypot(other.x - ex, other.y - ey) < 20) return true;
+    }
+    return false;
+  };
+
+  let exitX = activeVehicle.x;
+  let exitY = activeVehicle.y;
+  let found = false;
+
+  for (const [ox, oy] of candidates) {
+    const cx = activeVehicle.x + ox;
+    const cy = activeVehicle.y + oy;
+    if (!isWorldPointSolid(cx, cy, 8) && !isSpotBlockedByOtherVehicle(cx, cy)) {
+      exitX = cx;
+      exitY = cy;
+      found = true;
+      break;
+    }
+  }
+  if (!found) {
+    for (const [ox, oy] of candidates) {
+      const cx = activeVehicle.x + ox;
+      const cy = activeVehicle.y + oy;
+      if (!isWorldPointSolid(cx, cy, 7)) {
+        exitX = cx;
+        exitY = cy;
+        break;
+      }
+    }
+  }
+
+  player.inVehicleId = null;
+  player.x = exitX;
+  player.y = exitY;
+  player.zHeight = 0;
+  player.vx = 0;
+  player.vy = 0;
+  player.vz = 0;
+  // Face slightly away from the vehicle door
+  const dfx = exitX - activeVehicle.x;
+  const dfy = exitY - activeVehicle.y;
+  const dmag = Math.hypot(dfx, dfy);
+  if (dmag > 1) {
+    player.facingX = dfx / dmag;
+    player.facingY = dfy / dmag;
+  }
+  return true;
+}
+
+function stepNpcCrowd(
+  npcs: NpcEntity[],
+  player: PlayerEntity,
+  dt: number,
+  isSolidFn: (x: number, y: number, r?: number) => boolean,
+  vehicles: VehicleEntity[]
+): void {
+  for (let i = 0; i < npcs.length; i++) {
+    const npc = npcs[i];
+    const distToPlayer = Math.hypot(player.x - npc.x, player.y - npc.y);
+
+    // Politely stop & turn toward the student when nearby!
+    if (distToPlayer < 48 && !player.inVehicleId) {
+      const dx = player.x - npc.x;
+      const dy = player.y - npc.y;
+      const m = Math.hypot(dx, dy) || 1;
+      npc.facingX = dx / m;
+      npc.facingY = dy / m;
+      continue;
+    }
+
+    if (npc.patrolAxis === 'none' || npc.speed <= 0) continue;
+
+    if (npc.pauseTimer > 0) {
+      npc.pauseTimer = Math.max(0, npc.pauseTimer - dt);
+      continue;
+    }
+
+    const dx = npc.patrolAxis === 'h' ? npc.patrolDir : 0;
+    const dy = npc.patrolAxis === 'v' ? npc.patrolDir : 0;
+    const nextX = npc.x + dx * npc.speed * dt;
+    const nextY = npc.y + dy * npc.speed * dt;
+
+    const offsetFromHome =
+      npc.patrolAxis === 'h' ? nextX - npc.homeX : nextY - npc.homeY;
+
+    let blockedByVeh = false;
+    for (let vIdx = 0; vIdx < vehicles.length; vIdx++) {
+      const v = vehicles[vIdx];
+      if (Math.hypot(v.x - nextX, v.y - nextY) < 22) {
+        blockedByVeh = true;
+        break;
+      }
+    }
+
+    if (
+      Math.abs(offsetFromHome) > npc.patrolRange ||
+      isSolidFn(nextX, nextY, 7) ||
+      blockedByVeh
+    ) {
+      npc.patrolDir = (npc.patrolDir * -1) as 1 | -1;
+      npc.pauseTimer = 0.8 + ((i * 37) % 10) * 0.14;
+    } else {
+      npc.x = nextX;
+      npc.y = nextY;
+      npc.facingX = dx;
+      npc.facingY = dy;
+      npc.walkDist += npc.speed * dt;
+    }
+  }
 }
 
 export function spawnParticle(
@@ -473,7 +982,9 @@ export function stepWorldSimulation(
   isTitleTour: boolean,
   onInteractLandmark: (lm: Landmark) => void,
   onAdvanceHours: (hours: number) => void,
-  onTriggerDynamicEvent: () => void
+  onTriggerDynamicEvent: () => void,
+  onInteractNpc?: (npc: NpcEntity) => void,
+  onInteractSchoolZone?: (zone: SchoolZone) => void
 ): void {
   const dt = Math.min(rawDt, 0.05);
 
@@ -505,6 +1016,118 @@ export function stepWorldSimulation(
 
   // Update congestion map from live Manila hour & weather
   world.congestion = computeMetroCongestion(progress.hour, progress.weather);
+
+  // ======================================================
+  // SEPARATE INTERACTIVE 3D SCHOOL CAMPUS INTERIOR MODE
+  // ======================================================
+  if (world.activeMap === 'school' && !isTitleTour) {
+    // Advance Philippine school clock at the same realistic pace (75s/hr)
+    world.timeAccumulatorSec += dt;
+    if (world.timeAccumulatorSec >= 1.5) {
+      const hoursStep = world.timeAccumulatorSec / REAL_SECONDS_PER_GAME_HOUR;
+      world.timeAccumulatorSec = 0;
+      onAdvanceHours(hoursStep);
+    }
+
+    const player = world.player;
+    stepNpcCrowd(world.schoolNpcs, player, dt, isSchoolPointSolid, []);
+
+    let nearestZone: SchoolZone | null = null;
+    let nearestZoneDist = 52;
+    for (const z of SCHOOL_ZONES) {
+      const d = Math.hypot(z.interactX - player.x, z.interactY - player.y);
+      if (d < nearestZoneDist) {
+        nearestZoneDist = d;
+        nearestZone = z;
+      }
+    }
+    world.nearbySchoolZone = nearestZone;
+    world.nearbyLandmark = null;
+    world.nearbyVehicle = null;
+
+    let nearestNpc: NpcEntity | null = null;
+    let nearestNpcDist = 42;
+    for (const npc of world.schoolNpcs) {
+      const d = Math.hypot(npc.x - player.x, npc.y - player.y);
+      if (d < nearestNpcDist) {
+        nearestNpcDist = d;
+        nearestNpc = npc;
+      }
+    }
+    world.nearbyNpc = nearestNpc;
+
+    if (input.interactJustPressed) {
+      if (nearestZone && (!nearestNpc || nearestZoneDist <= nearestNpcDist + 10)) {
+        audioEngine.playClick();
+        onInteractSchoolZone?.(nearestZone);
+        return;
+      } else if (nearestNpc) {
+        audioEngine.playClick();
+        onInteractNpc?.(nearestNpc);
+        return;
+      }
+    }
+
+    // Smooth indoor walking + jump physics
+    const rawRight = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+    const rawFwd = (input.up ? 1 : 0) - (input.down ? 1 : 0);
+    const { ix, iy } = projectInputByCamera(
+      rawFwd,
+      rawRight,
+      input.camFwdX ?? 0,
+      input.camFwdY ?? -1
+    );
+
+    const landed = stepPlayerJumpPhysics(player, input.jumpJustPressed, dt);
+    if (input.jumpJustPressed && player.vz > 100) {
+      audioEngine.playClick();
+    }
+    if (landed) {
+      for (let k = 0; k < 4; k++) {
+        spawnParticle(
+          world,
+          player.x,
+          player.y,
+          (Math.random() - 0.5) * 40,
+          (Math.random() - 0.5) * 40,
+          0.26,
+          2,
+          '#e2e8f0',
+          2,
+          18
+        );
+      }
+    }
+
+    const indoorWalkSpeed = 94;
+    if (ix !== 0 || iy !== 0) {
+      const mag = Math.hypot(ix, iy);
+      const nx = ix / mag;
+      const ny = iy / mag;
+      player.facingX = nx;
+      player.facingY = ny;
+      const nextX = player.x + nx * indoorWalkSpeed * dt;
+      const nextY = player.y + ny * indoorWalkSpeed * dt;
+      let moved = 0;
+      if (!isSchoolPointSolid(nextX, player.y, 7)) {
+        moved += Math.abs(nextX - player.x);
+        player.x = nextX;
+      }
+      if (!isSchoolPointSolid(player.x, nextY, 7)) {
+        moved += Math.abs(nextY - player.y);
+        player.y = nextY;
+      }
+      player.walkDist += moved;
+    }
+
+    player.x = Math.max(TILE_SIZE * 1.2, Math.min(SCHOOL_WIDTH - TILE_SIZE * 1.2, player.x));
+    player.y = Math.max(TILE_SIZE * 1.2, Math.min(SCHOOL_HEIGHT - TILE_SIZE * 1.2, player.y));
+
+    const camLerp = 1 - Math.exp(-8.5 * dt);
+    world.cameraX += (player.x - world.cameraX) * camLerp;
+    world.cameraY += (player.y - world.cameraY) * camLerp;
+    return;
+  }
 
   // 3D Weather rain/typhoon streaks around camera
   if (progress.weather === 'habagat_rain' || progress.weather === 'typhoon') {
@@ -548,10 +1171,12 @@ export function stepWorldSimulation(
     v.bounceY *= Math.exp(-10 * dt);
     v.drifting = false;
 
-    if (v.id === 'v_starter_jeep' || v.id === 'v_starter_trike') {
-      v.speed *= Math.exp(-6 * dt);
-      v.vx *= Math.exp(-6 * dt);
-      v.vy *= Math.exp(-6 * dt);
+    // Parked vehicles (starter vehicles OR any vehicle parked by the player!) stay cleanly stopped!
+    // Never hijack and crash a vehicle the player just stepped out of!
+    if (v.parkedByPlayer) {
+      v.speed *= Math.exp(-12 * dt);
+      v.vx *= Math.exp(-12 * dt);
+      v.vy *= Math.exp(-12 * dt);
       continue;
     }
 
@@ -560,10 +1185,10 @@ export function stepWorldSimulation(
       (progress.weather === 'habagat_rain' || progress.weather === 'typhoon') &&
       isWorldPointFlooded(v.x, v.y);
     const targetSpeed =
-      v.maxSpeed * (1 - corridorCong * 0.68) * (flooded ? 0.45 : 1) * 0.58;
+      v.maxSpeed * (1 - corridorCong * 0.68) * (flooded ? 0.45 : 1) * 0.52;
 
     let blocked = false;
-    const lookDist = 46;
+    const lookDist = 48;
     const dxFwd = v.aiAxis === 'h' ? v.aiDir : 0;
     const dyFwd = v.aiAxis === 'v' ? v.aiDir : 0;
 
@@ -574,7 +1199,7 @@ export function stepWorldSimulation(
       const ry = other.y - v.y;
       const proj = rx * dxFwd + ry * dyFwd;
       const perp = Math.abs(rx * -dyFwd + ry * dxFwd);
-      if (proj > 0 && proj < lookDist && perp < 22) {
+      if (proj > 0 && proj < lookDist && perp < 24) {
         blocked = true;
         break;
       }
@@ -585,14 +1210,28 @@ export function stepWorldSimulation(
       const ry = world.player.y - v.y;
       const proj = rx * dxFwd + ry * dyFwd;
       const perp = Math.abs(rx * -dyFwd + ry * dxFwd);
-      if (proj > 0 && proj < 38 && perp < 18) {
+      if (proj > 0 && proj < 40 && perp < 19) {
         blocked = true;
       }
     }
 
+    if (!blocked) {
+      for (let nIdx = 0; nIdx < world.npcs.length; nIdx++) {
+        const npc = world.npcs[nIdx];
+        const rx = npc.x - v.x;
+        const ry = npc.y - v.y;
+        const proj = rx * dxFwd + ry * dyFwd;
+        const perp = Math.abs(rx * -dyFwd + ry * dxFwd);
+        if (proj > 0 && proj < 36 && perp < 18) {
+          blocked = true;
+          break;
+        }
+      }
+    }
+
     if (blocked) {
-      v.speed = Math.max(0, v.speed - 220 * dt);
-      v.pitch = Math.min(0.08, v.pitch + 0.4 * dt);
+      v.speed = Math.max(0, v.speed - 260 * dt);
+      v.pitch = Math.min(0.06, v.pitch + 0.35 * dt);
       v.honkCooldown -= dt;
       if (v.honkCooldown <= 0 && !isTitleTour) {
         v.honkCooldown = 4.5 + Math.random() * 4;
@@ -640,6 +1279,9 @@ export function stepWorldSimulation(
     }
   }
 
+  // Step strolling Metro Manila human NPCs!
+  stepNpcCrowd(world.npcs, world.player, dt, isWorldPointSolid, world.vehicles);
+
   // Title Screen 3D Live Flyover Camera Tour
   if (isTitleTour) {
     world.tourTime += dt * 0.13;
@@ -660,18 +1302,18 @@ export function stepWorldSimulation(
     return;
   }
 
-  // Advance Metro Manila in-game clock smoothly
+  // Advance Metro Manila in-game clock at realistic Philippine school-day pacing (75s per hour!)
   world.timeAccumulatorSec += dt;
   if (world.timeAccumulatorSec >= 1.5) {
-    const hoursStep = (world.timeAccumulatorSec / 20) * 1.0;
+    const hoursStep = world.timeAccumulatorSec / REAL_SECONDS_PER_GAME_HOUR;
     world.timeAccumulatorSec = 0;
     onAdvanceHours(hoursStep);
   }
 
-  // Dynamic PH Socio-Cultural Events pacing timer
+  // Calm Dynamic PH Socio-Cultural Events pacing timer
   world.eventCooldownSec -= dt;
   if (world.eventCooldownSec <= 0) {
-    world.eventCooldownSec = 68 + Math.random() * 25;
+    world.eventCooldownSec = 140 + Math.random() * 50;
     onTriggerDynamicEvent();
   }
 
@@ -703,6 +1345,20 @@ export function stepWorldSimulation(
     }
   }
   world.nearbyLandmark = nearestLm;
+  world.nearbySchoolZone = null;
+
+  let nearestNpc: NpcEntity | null = null;
+  let nearestNpcDist = 42;
+  if (!activeVehicle) {
+    for (const npc of world.npcs) {
+      const d = Math.hypot(npc.x - player.x, npc.y - player.y);
+      if (d < nearestNpcDist) {
+        nearestNpcDist = d;
+        nearestNpc = npc;
+      }
+    }
+  }
+  world.nearbyNpc = nearestNpc;
 
   // Handle Horn (`H`)
   if (input.hornJustPressed && activeVehicle) {
@@ -724,48 +1380,33 @@ export function stepWorldSimulation(
     }
   }
 
-  // Handle Interact / Enter / Exit Vehicle (`E`)
+  // Handle Interact / Enter / Exit Vehicle / Talk to NPC (`E`)
   if (input.interactJustPressed) {
     if (activeVehicle) {
-      activeVehicle.isPlayerDriven = false;
-      activeVehicle.drifting = false;
-      activeVehicle.vx *= 0.25;
-      activeVehicle.vy *= 0.25;
-      activeVehicle.speed *= 0.25;
-      const offsets: Array<[number, number]> = [
-        [0, -26],
-        [0, 26],
-        [-26, 0],
-        [26, 0],
-      ];
-      let exitX = activeVehicle.x;
-      let exitY = activeVehicle.y;
-      for (const [ox, oy] of offsets) {
-        if (!isWorldPointSolid(activeVehicle.x + ox, activeVehicle.y + oy, 8)) {
-          exitX = activeVehicle.x + ox;
-          exitY = activeVehicle.y + oy;
-          break;
-        }
-      }
-      player.inVehicleId = null;
-      player.x = exitX;
-      player.y = exitY;
-      player.zHeight = 0;
-      player.vz = 0;
+      exitPlayerVehicle(world);
       audioEngine.playClick();
+    } else if (nearestNpc && (!nearestLm || nearestNpcDist < nearestLmDist - 12)) {
+      audioEngine.playClick();
+      onInteractNpc?.(nearestNpc);
+      return;
     } else if (nearestLm && (!nearestVeh || nearestLmDist < 54)) {
       audioEngine.playClick();
       onInteractLandmark(nearestLm);
       return;
     } else if (nearestVeh) {
       nearestVeh.isPlayerDriven = true;
-      nearestVeh.bounceY = 2.4;
+      nearestVeh.parkedByPlayer = true;
+      nearestVeh.bounceY = 2.0;
       player.inVehicleId = nearestVeh.id;
       player.x = nearestVeh.x;
       player.y = nearestVeh.y;
       player.zHeight = 0;
       player.vz = 0;
       audioEngine.playEnterVehicle();
+    } else if (nearestNpc) {
+      audioEngine.playClick();
+      onInteractNpc?.(nearestNpc);
+      return;
     } else if (nearestLm) {
       audioEngine.playClick();
       onInteractLandmark(nearestLm);
@@ -896,7 +1537,7 @@ export function stepWorldSimulation(
     const flooded =
       (progress.weather === 'habagat_rain' || progress.weather === 'typhoon') &&
       isWorldPointFlooded(player.x, player.y);
-    const walkSpeed = flooded ? 72 : 124;
+    const walkSpeed = flooded ? 66 : 106;
 
     const landed = stepPlayerJumpPhysics(player, input.jumpJustPressed, dt);
     if (input.jumpJustPressed && player.vz > 100) {

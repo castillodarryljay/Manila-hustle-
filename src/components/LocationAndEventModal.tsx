@@ -2,8 +2,10 @@ import React, { useEffect, useState } from 'react';
 import {
   CourseQuizQuestion,
   Landmark,
+  MiniGameId,
   PartTimeJob,
   RomanceCharacter,
+  SchoolZone,
   StudentProgressState,
 } from '../game/types';
 import {
@@ -15,7 +17,9 @@ import {
 import {
   canAttendClass,
   canDormStudy,
+  canEatCanteenMeal,
   canEatMeal,
+  canLibraryStudy,
   canPayRentAtDorm,
   canPlayLandmarkMiniGame,
   canRomanceDate,
@@ -27,10 +31,11 @@ import {
 } from '../game/simulation';
 import { getLandmarkById } from '../game/manilaMap';
 import { getLandmarkMiniGameId, getMiniGameMeta } from '../game/minigames';
-import { MiniGameId } from '../game/types';
+import { getPhCalendarInfo } from '../game/phCalendar';
 
 export type ActiveInteraction =
   | { type: 'landmark'; landmark: Landmark }
+  | { type: 'school_zone'; zone: SchoolZone }
   | {
       type: 'quiz';
       landmark: Landmark;
@@ -45,6 +50,7 @@ interface LocationAndEventModalProps {
   onStartSideHustle: (job: PartTimeJob, landmark: Landmark) => void;
   onStartMiniGame: (miniGameId: MiniGameId, landmark: Landmark) => void;
   onQuickLandmarkAction: (actionId: string, landmark: Landmark) => void;
+  onEnterSchoolCampus: () => void;
   onRomanceDate: (char: RomanceCharacter, landmark: Landmark) => void;
   onSubmitQuizResult: (
     mode: 'class' | 'quest_exam',
@@ -60,6 +66,7 @@ export const LocationAndEventModal: React.FC<LocationAndEventModalProps> = ({
   onStartSideHustle,
   onStartMiniGame,
   onQuickLandmarkAction,
+  onEnterSchoolCampus,
   onRomanceDate,
   onSubmitQuizResult,
   onClose,
@@ -169,6 +176,204 @@ export const LocationAndEventModal: React.FC<LocationAndEventModalProps> = ({
     );
   }
 
+  // Dedicated 3D School Campus Interior Room Modal (Room 201, Registrar, Library, Canteen)
+  if (interaction.type === 'school_zone') {
+    const { zone } = interaction;
+    const ubelt = getLandmarkById('ubelt_campus');
+    const course = getCourseMeta(progress.profile.course);
+    const cal = getPhCalendarInfo(progress.day, progress.hour, progress.profile.course);
+    const tuitionLeft = Math.max(0, progress.tuitionRequired - progress.tuitionPaid);
+    const classCheck = canAttendClass(progress);
+    const libCheck = canLibraryStudy(progress);
+    const canteenCheck = canEatCanteenMeal(progress);
+    const regMiniCheck = canPlayLandmarkMiniGame(progress, 'registrar_rush');
+    const tusokMiniCheck = canPlayLandmarkMiniGame(progress, 'tusok_grill');
+
+    return (
+      <div className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-5 bg-black/80">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="school-zone-modal-title"
+          className="pixel-panel w-full max-w-xl max-h-[90vh] overflow-y-auto pixel-scroll p-5 sm:p-6 flex flex-col gap-4"
+        >
+          <div className="flex items-start justify-between gap-3 border-b border-slate-700 pb-3">
+            <div>
+              <div className="font-pixel text-[10px] text-emerald-300">
+                U-BELT CAMPUS · {zone.roomLabel.toUpperCase()} · {cal.weekdayShort}, {cal.dateShort}
+              </div>
+              <h2
+                id="school-zone-modal-title"
+                className="font-pixel text-base sm:text-lg text-white mt-0.5"
+              >
+                {zone.name}
+              </h2>
+              <p className="text-xs text-slate-300 mt-1 leading-relaxed">{zone.description}</p>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="pixel-btn bg-slate-800 hover:bg-slate-700 text-white border-slate-500 font-pixel text-xs px-3 py-1.5 cursor-pointer shrink-0"
+            >
+              Back
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[10px] font-mono-num bg-slate-950/80 border border-slate-800 px-3 py-2 text-slate-300">
+            <div>
+              Classes:{' '}
+              <span className="text-sky-300 font-bold">
+                {progress.dailyCaps.classesAttended}/{DAILY_LIMITS.classes}
+              </span>
+            </div>
+            <div>
+              Library:{' '}
+              <span className="text-violet-300 font-bold">
+                {progress.dailyCaps.libraryStudiedToday ? '1/1' : '0/1'}
+              </span>
+            </div>
+            <div>
+              Meals:{' '}
+              <span className="text-emerald-300 font-bold">
+                {progress.dailyCaps.mealsEaten}/{DAILY_LIMITS.meals}
+              </span>
+            </div>
+            <div>
+              Mini-Games:{' '}
+              <span className="text-fuchsia-300 font-bold">
+                {progress.dailyCaps.minigamesPlayed}/{DAILY_LIMITS.minigames}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-2.5">
+            {zone.actionKind === 'classroom' && (
+              <>
+                <div className="bg-slate-950/80 border border-slate-700 px-3.5 py-2.5 text-xs text-slate-200">
+                  <span className="font-pixel text-[10px] text-amber-300 mr-1.5">SCHEDULE:</span>
+                  {cal.period.label}
+                  {cal.period.isClassActive && (
+                    <span className="text-emerald-300 font-semibold">
+                      {' '}
+                      (+2 On-Time Bonus active!)
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  disabled={!classCheck.ok}
+                  onClick={() => onQuickLandmarkAction('campus_lecture', ubelt)}
+                  className="text-left p-3.5 border-2 bg-slate-900 hover:bg-sky-950/50 border-slate-600 hover:border-sky-400 text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <div className="font-semibold text-sm">
+                    Attend {course.shortCode} Lecture &amp; Graded Quiz
+                  </div>
+                  <div className="text-xs font-mono-num text-sky-300 mt-0.5">
+                    {classCheck.ok
+                      ? `+5 to +${cal.period.isClassActive ? 13 : 11} Academics · -${course.studyDrain} Energy · 2 hrs`
+                      : classCheck.reason}
+                  </div>
+                </button>
+              </>
+            )}
+
+            {zone.actionKind === 'registrar' && (
+              <>
+                <button
+                  type="button"
+                  disabled={tuitionLeft <= 0 || progress.cash < Math.min(400, tuitionLeft)}
+                  onClick={() => onQuickLandmarkAction('campus_tuition', ubelt)}
+                  className="text-left p-3.5 border-2 bg-slate-900 hover:bg-amber-950/50 border-slate-600 hover:border-amber-400 text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <div className="font-semibold text-sm">
+                    {tuitionLeft > 0
+                      ? `Pay Tuition Installment In Person (₱${Math.min(400, tuitionLeft)})`
+                      : 'Tuition 100% Cleared!'}
+                  </div>
+                  <div className="text-xs font-mono-num text-amber-300 mt-0.5">
+                    {tuitionLeft > 0
+                      ? `Remaining balance: ₱${tuitionLeft} · Paid ₱${progress.tuitionPaid}/₱${progress.tuitionRequired}`
+                      : `Cleared ₱${progress.tuitionPaid}/₱${progress.tuitionRequired}`}
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!regMiniCheck.ok}
+                  onClick={() => onStartMiniGame('registrar_rush', ubelt)}
+                  className="text-left p-3.5 border-2 bg-fuchsia-950/35 hover:bg-fuchsia-900/45 border-fuchsia-400/80 text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <div className="font-semibold text-sm">
+                    Play Mini-Game: Registrar Stamp Rush
+                  </div>
+                  <div className="text-xs font-mono-num text-fuchsia-200 mt-0.5">
+                    {regMiniCheck.ok
+                      ? '+5 to +11 Academics · +4 to +8 Social · Stamp clearance windows fast!'
+                      : regMiniCheck.reason}
+                  </div>
+                </button>
+              </>
+            )}
+
+            {zone.actionKind === 'library' && (
+              <button
+                type="button"
+                disabled={!libCheck.ok}
+                onClick={() => onQuickLandmarkAction('campus_library_study', ubelt)}
+                className="text-left p-3.5 border-2 bg-slate-900 hover:bg-violet-950/50 border-slate-600 hover:border-violet-400 text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <div className="font-semibold text-sm">
+                  Quiet Research &amp; Reviewer Study ({course.shortCode})
+                </div>
+                <div className="text-xs font-mono-num text-violet-300 mt-0.5">
+                  {libCheck.ok
+                    ? '+6 Academics · -14 Energy · 1.5 hrs (Open even on Sundays & Holidays!)'
+                    : libCheck.reason}
+                </div>
+              </button>
+            )}
+
+            {zone.actionKind === 'canteen' && (
+              <>
+                <button
+                  type="button"
+                  disabled={!canteenCheck.ok}
+                  onClick={() => onQuickLandmarkAction('campus_canteen_meal', ubelt)}
+                  className="text-left p-3.5 border-2 bg-slate-900 hover:bg-emerald-950/50 border-slate-600 hover:border-emerald-400 text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <div className="font-semibold text-sm">
+                    Buy Student Siomai Rice &amp; Gulaman (₱55)
+                  </div>
+                  <div className="text-xs font-mono-num text-emerald-300 mt-0.5">
+                    {canteenCheck.ok
+                      ? `-₱55 · +34 Energy · 30 mins (${progress.dailyCaps.mealsEaten}/${DAILY_LIMITS.meals} meals today)`
+                      : canteenCheck.reason}
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!tusokMiniCheck.ok}
+                  onClick={() => onStartMiniGame('tusok_grill', ubelt)}
+                  className="text-left p-3.5 border-2 bg-fuchsia-950/35 hover:bg-fuchsia-900/45 border-fuchsia-400/80 text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <div className="font-semibold text-sm">
+                    Play Mini-Game: Canteen Tusok-Tusok Grill
+                  </div>
+                  <div className="text-xs font-mono-num text-fuchsia-200 mt-0.5">
+                    {tusokMiniCheck.ok
+                      ? 'Flip golden fishballs & kwek-kwek for +16 to +28 Energy & tips!'
+                      : tusokMiniCheck.reason}
+                  </div>
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   // Landmark Hub Menu (Strict Anti-Cheat Caps + Physical Cross-City Side Hustles)
   const { landmark } = interaction;
   const bg = getBackgroundMeta(progress.profile.background);
@@ -239,6 +444,22 @@ export const LocationAndEventModal: React.FC<LocationAndEventModalProps> = ({
         </div>
 
         <div className="flex flex-col gap-2.5">
+          {/* Separate 3D School Campus Interior Entry */}
+          {landmark.id === 'ubelt_campus' && (
+            <button
+              type="button"
+              onClick={onEnterSchoolCampus}
+              className="text-left p-3.5 border-2 bg-emerald-950/55 hover:bg-emerald-900/65 border-emerald-400 text-white cursor-pointer"
+            >
+              <div className="font-semibold text-sm text-emerald-200">
+                Walk Inside Campus (3D School Interior Map)
+              </div>
+              <div className="text-xs font-mono-num text-emerald-300 mt-0.5">
+                Explore Room 201, Registrar, Library, ₱55 Canteen &amp; Campus Classmates!
+              </div>
+            </button>
+          )}
+
           {/* Home Dorm Actions */}
           {landmark.id === 'sampaloc_dorm' && (
             <>
@@ -304,7 +525,7 @@ export const LocationAndEventModal: React.FC<LocationAndEventModalProps> = ({
                 </div>
                 <div className="text-xs font-mono-num text-sky-300 mt-0.5">
                   {classCheck.ok
-                    ? `+5 to +11 Academics · -${course.studyDrain} Energy · 2.5 hrs (${SCHOOL_HOURS.open} AM–8 PM)`
+                    ? `+5 to +13 Academics · -${course.studyDrain} Energy · 2 hrs (${SCHOOL_HOURS.open} AM–8 PM)`
                     : classCheck.reason}
                 </div>
               </button>

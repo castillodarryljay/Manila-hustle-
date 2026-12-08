@@ -12,6 +12,8 @@ import {
   evaluateGraduationEligibility,
 } from '../game/simulation';
 import { getLandmarkById } from '../game/manilaMap';
+import { getCourseWeekdayTimetable, getPhCalendarInfo } from '../game/phCalendar';
+import { formatManilaTime } from '../game/simulation';
 import { StudentProgressState } from '../game/types';
 
 interface StudentDashboardProps {
@@ -25,7 +27,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
   onSaveGame,
   onClose,
 }) => {
-  const [activeTab, setActiveTab] = useState<'overview' | 'jobs' | 'romance'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'schedule' | 'jobs' | 'romance'>('overview');
 
   const course = getCourseMeta(progress.profile.course);
   const bg = getBackgroundMeta(progress.profile.background);
@@ -33,6 +35,8 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
   const gwa = academicsToGwa(progress.academics);
   const tuitionLeft = Math.max(0, progress.tuitionRequired - progress.tuitionPaid);
   const activeQuest = STORY_QUESTS[progress.storyIndex];
+  const cal = getPhCalendarInfo(progress.day, progress.hour, progress.profile.course);
+  const timetable = getCourseWeekdayTimetable(progress.profile.course);
 
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-5 bg-black/80">
@@ -49,7 +53,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
               Student Survival Portal · {progress.profile.name}
             </h2>
             <p className="text-xs text-slate-300 mt-0.5">
-              {course.title} · {bg.title} · Day {progress.day}
+              {course.title} · {cal.fullDateLabel} · {cal.termLabel}
             </p>
           </div>
 
@@ -83,6 +87,17 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
             }`}
           >
             Quests &amp; Rules
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('schedule')}
+            className={`px-3.5 py-2 font-pixel text-xs cursor-pointer border-2 whitespace-nowrap ${
+              activeTab === 'schedule'
+                ? 'bg-emerald-900/70 border-emerald-400 text-white'
+                : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-white'
+            }`}
+          >
+            PH Schedule
           </button>
           <button
             type="button"
@@ -310,6 +325,112 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                     );
                   })}
                 </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'schedule' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            {/* Current PH Date & Live Schedule Block */}
+            <div className="lg:col-span-5 space-y-4">
+              <div className="bg-slate-900/95 border-2 border-emerald-500/70 p-4 space-y-2">
+                <div className="font-pixel text-[10px] text-emerald-300">
+                  PHILIPPINE ACADEMIC CALENDAR
+                </div>
+                <div className="font-pixel text-base text-white">{cal.fullDateLabel}</div>
+                <div className="text-xs font-mono-num text-amber-300">
+                  {cal.termLabel} · {formatManilaTime(progress.hour)} (Day {progress.day})
+                </div>
+                <div className="pt-2 border-t border-slate-800">
+                  <div className="text-[10px] font-pixel text-slate-400">CURRENT PERIOD</div>
+                  <div className="text-sm font-semibold text-white mt-0.5">
+                    {cal.period.label}
+                  </div>
+                  <div className="text-xs text-sky-300 mt-0.5">
+                    Location: {cal.period.room}
+                    {cal.period.isClassActive && (
+                      <span className="text-emerald-300 font-semibold">
+                        {' '}
+                        · +2 On-Time Academics Bonus!
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Real Philippine National Holidays */}
+              <div className="bg-slate-900/90 border border-slate-700 p-4 space-y-2.5">
+                <h3 className="font-pixel text-xs text-rose-300">
+                  PH National Holidays (Walang Pasok)
+                </h3>
+                <p className="text-[11px] text-slate-300 leading-relaxed">
+                  Regular lectures suspend on Sundays and Philippine National Holidays. The University Library, School Canteen, and Manila side hustles stay open!
+                </p>
+                <div className="space-y-1.5 text-xs font-mono-num pt-1">
+                  <div className="flex justify-between border-b border-slate-800 pb-1">
+                    <span className="text-slate-200">Aug 21 (Day 11)</span>
+                    <span className="text-rose-300">Ninoy Aquino Day</span>
+                  </div>
+                  <div className="flex justify-between border-b border-slate-800 pb-1">
+                    <span className="text-slate-200">Aug 25 (Day 15)</span>
+                    <span className="text-rose-300">National Heroes Day</span>
+                  </div>
+                  <div className="flex justify-between border-b border-slate-800 pb-1">
+                    <span className="text-slate-200">Every Saturday</span>
+                    <span className="text-sky-300">8:00 AM–12:30 PM NSTP / Lab</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-200">Every Sunday</span>
+                    <span className="text-amber-300">Rest / Family &amp; Review Day</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Course-Specific Weekday Timetable */}
+            <div className="lg:col-span-7 bg-slate-900/90 border border-slate-700 p-4">
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <h3 className="font-pixel text-xs text-sky-300">
+                  {course.shortCode} Weekday Timetable (Mon–Fri)
+                </h3>
+                <span className="text-[10px] font-mono-num text-slate-400">
+                  1 hr = 75s real time
+                </span>
+              </div>
+              <div className="space-y-2">
+                {timetable.map((slot) => {
+                  const isNow =
+                    !cal.isWeekend &&
+                    !cal.holidayName &&
+                    progress.hour >= slot.startHour &&
+                    progress.hour < slot.endHour;
+                  return (
+                    <div
+                      key={slot.timeRange}
+                      className={`p-2.5 border text-xs flex flex-wrap items-center justify-between gap-2 ${
+                        isNow
+                          ? 'bg-emerald-950/60 border-emerald-400 text-white'
+                          : 'bg-slate-950/75 border-slate-800 text-slate-300'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="font-mono-num text-[11px] text-amber-300 font-bold">
+                          {slot.timeRange}
+                          {isNow && (
+                            <span className="ml-2 text-emerald-300 font-pixel text-[9px]">
+                              NOW
+                            </span>
+                          )}
+                        </div>
+                        <div className="font-semibold text-white mt-0.5">{slot.label}</div>
+                      </div>
+                      <div className="text-[11px] font-mono-num text-sky-300 shrink-0">
+                        {slot.room}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           </div>

@@ -157,7 +157,7 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
 
         {/* Top-Right Time, Weather, Radio & Utility Controls */}
-        <div className="flex flex-col items-end gap-1 sm:gap-1.5 min-w-0 max-w-[178px] sm:max-w-none pointer-events-auto">
+        <div className="flex flex-col items-end gap-1 sm:gap-1.5 min-w-0 max-w-[192px] sm:max-w-none pointer-events-auto">
           <div className="flex items-center gap-1 sm:gap-1.5">
             <button
               type="button"
@@ -234,9 +234,9 @@ export const GameHud: React.FC<GameHudProps> = ({
             </button>
           </div>
 
-          <div className="pixel-panel px-2 py-1 sm:px-2.5 sm:py-1.5 text-right text-[10px] sm:text-[11px] font-mono-num max-w-full">
+          <div className="pixel-panel px-2 py-1 sm:px-2.5 sm:py-1.5 text-right text-[9.5px] sm:text-[11px] font-mono-num max-w-full">
             <div className="text-white font-bold truncate">
-              D{hud.day} · {formatManilaTime(hud.hour)} ·{' '}
+              {hud.calendarWeekdayShort} {hud.calendarDateShort} · {formatManilaTime(hud.hour)} ·{' '}
               <span
                 className={
                   hud.weather === 'typhoon'
@@ -248,6 +248,19 @@ export const GameHud: React.FC<GameHudProps> = ({
               >
                 {WEATHER_LABELS[hud.weather]}
               </span>
+            </div>
+            <div
+              className={`text-[9px] sm:text-[10px] font-pixel truncate mt-0.5 ${
+                hud.holidayName
+                  ? 'text-rose-300'
+                  : hud.scheduleIsClassActive
+                  ? 'text-emerald-300'
+                  : 'text-sky-300'
+              }`}
+            >
+              {hud.holidayName
+                ? `HOLIDAY · ${hud.holidayName}`
+                : `SCHED · ${hud.schedulePeriodShort}`}
             </div>
             <div className="mt-0.5 flex items-center justify-end gap-2">
               <button
@@ -362,20 +375,28 @@ export const GameHud: React.FC<GameHudProps> = ({
               {hud.streetName} · {hud.districtName}
             </div>
             <div className="text-slate-300 text-[10px] flex items-center gap-1.5 flex-wrap">
-              <span>Traffic: {hud.congestionLevel}</span>
-              {hud.inVehicle && (
-                <span>
-                  · {hud.vehicleLabel} ({Math.round(hud.speedKph)} km/h)
+              {hud.activeMap === 'school' ? (
+                <span className="text-emerald-300">
+                  Campus Interior · Walk to Rooms &amp; Classmates
                 </span>
-              )}
-              {hud.drifting && (
-                <span className="text-amber-300 font-pixel">· DRIFT!</span>
+              ) : (
+                <>
+                  <span>Traffic: {hud.congestionLevel}</span>
+                  {hud.inVehicle && (
+                    <span>
+                      · {hud.vehicleLabel} ({Math.round(hud.speedKph)} km/h)
+                    </span>
+                  )}
+                  {hud.drifting && (
+                    <span className="text-amber-300 font-pixel">· DRIFT!</span>
+                  )}
+                </>
               )}
             </div>
           </div>
         </div>
 
-        {/* Bottom-Right: Mobile Action Buttons + Live NCR Minimap */}
+        {/* Bottom-Right: Mobile Action Buttons + Live NCR / School Minimap */}
         <div className="flex flex-col items-end gap-2 pointer-events-auto shrink-0">
           {showTouchPad && (
             <div className="flex items-center gap-1.5 touch-none">
@@ -434,7 +455,7 @@ export const GameHud: React.FC<GameHudProps> = ({
               className="w-[112px] h-[88px] sm:w-[140px] sm:h-[110px] block pixel-canvas"
             />
             <div className="text-[9px] font-pixel text-amber-300 text-center pt-0.5">
-              NCR RADAR · TAP MAP
+              {hud.activeMap === 'school' ? 'SCHOOL MAP · CAMPUS' : 'NCR RADAR · TAP MAP'}
             </div>
           </button>
         </div>

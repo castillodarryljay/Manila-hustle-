@@ -5,13 +5,80 @@ export type GameScreenState =
   | 'paused'
   | 'gameover';
 
+export type ActiveMapId = 'manila' | 'school';
+
 export type ActiveModal =
   | 'none'
   | 'map'
   | 'dashboard'
   | 'landmark'
   | 'quiz'
-  | 'minigame';
+  | 'minigame'
+  | 'npc';
+
+export interface SchoolSchedulePeriod {
+  label: string;
+  shortLabel: string;
+  room: string;
+  kind: 'prep' | 'class' | 'lunch' | 'study' | 'hustle' | 'curfew' | 'weekend' | 'holiday';
+  isClassActive: boolean;
+}
+
+export interface PhCalendarInfo {
+  day: number;
+  year: number;
+  monthShort: string;
+  dayOfMonth: number;
+  weekdayIndex: number;
+  weekdayShort: string;
+  weekdayFull: string;
+  dateShort: string;
+  fullDateLabel: string;
+  termLabel: string;
+  holidayName: string | null;
+  isWeekend: boolean;
+  isSunday: boolean;
+  isSchoolDay: boolean;
+  period: SchoolSchedulePeriod;
+}
+
+export interface NpcEntity {
+  id: string;
+  name: string;
+  role: string;
+  x: number;
+  y: number;
+  homeX: number;
+  homeY: number;
+  facingX: number;
+  facingY: number;
+  walkDist: number;
+  speed: number;
+  patrolAxis: 'h' | 'v' | 'none';
+  patrolDir: 1 | -1;
+  patrolRange: number;
+  pauseTimer: number;
+  skinTone: string;
+  hairColor: string;
+  shirtColor: string;
+  pantsColor: string;
+  hasBackpack: boolean;
+  greeting: string;
+  tip: string;
+  romanceId?: 'maya' | 'kenji' | 'trixie';
+}
+
+export interface SchoolZone {
+  id: string;
+  name: string;
+  shortName: string;
+  roomLabel: string;
+  interactX: number;
+  interactY: number;
+  color: string;
+  actionKind: 'exit_gate' | 'classroom' | 'registrar' | 'library' | 'canteen';
+  description: string;
+}
 
 export type MiniGameId =
   | 'pack_bag'
@@ -243,6 +310,7 @@ export interface DailyCapsState {
   datesHad: number;
   minigamesPlayed: number;
   dormStudiedToday: boolean;
+  libraryStudiedToday: boolean;
   unwoundToday: boolean;
   sleptToday: boolean;
 }
@@ -325,6 +393,7 @@ export interface VehicleEntity {
   accentColor: string;
   signboard: string;
   isPlayerDriven: boolean;
+  parkedByPlayer: boolean;
   aiAxis: 'h' | 'v';
   aiDir: 1 | -1;
   corridor: RoadCorridorId;
@@ -339,6 +408,7 @@ export interface LrtTrainEntity {
 }
 
 export interface HudSnapshot {
+  activeMap: ActiveMapId;
   cash: number;
   energy: number;
   academics: number;
@@ -346,6 +416,13 @@ export interface HudSnapshot {
   social: number;
   day: number;
   hour: number;
+  calendarDateShort: string;
+  calendarWeekdayShort: string;
+  calendarTermLabel: string;
+  schedulePeriodShort: string;
+  schedulePeriodLabel: string;
+  scheduleIsClassActive: boolean;
+  holidayName: string | null;
   weather: WeatherType;
   districtName: string;
   streetName: string;

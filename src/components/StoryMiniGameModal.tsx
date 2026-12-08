@@ -173,24 +173,26 @@ const PackBagMiniGame: React.FC<{
   const doneRef = useRef(false);
   const packedRef = useRef(0);
   const mistakesRef = useRef(0);
+  const timeRef = useRef(MAX_TIME);
 
   packedRef.current = packedIds.length;
   mistakesRef.current = mistakes;
+  timeRef.current = timeLeft;
 
   useEffect(() => {
     const id = window.setInterval(() => {
-      setTimeLeft((prev) => {
-        const next = Math.max(0, Math.round((prev - 0.1) * 10) / 10);
-        if (next <= 0 && !doneRef.current) {
-          doneRef.current = true;
-          const sc = scorePackBagRun(packedRef.current, mistakesRef.current, 0, MAX_TIME);
-          onFinish(
-            sc,
-            `Alarm rang! Packed ${packedRef.current}/4 school essentials with ${mistakesRef.current} distractions tapped.`
-          );
-        }
-        return next;
-      });
+      if (doneRef.current) return;
+      const next = Math.max(0, Math.round((timeRef.current - 0.1) * 10) / 10);
+      timeRef.current = next;
+      setTimeLeft(next);
+      if (next <= 0) {
+        doneRef.current = true;
+        const sc = scorePackBagRun(packedRef.current, mistakesRef.current, 0, MAX_TIME);
+        onFinish(
+          sc,
+          `Alarm rang! Packed ${packedRef.current}/4 school essentials with ${mistakesRef.current} distractions tapped.`
+        );
+      }
     }, 100);
     return () => window.clearInterval(id);
   }, [onFinish]);
@@ -435,26 +437,28 @@ const TusokGrillMiniGame: React.FC<{
   const servedRef = useRef(0);
   const mistakesRef = useRef(0);
   const slotsRef = useRef(slots);
+  const timeRef = useRef(MAX_TIME);
 
   servedRef.current = served;
   mistakesRef.current = mistakes;
   slotsRef.current = slots;
+  timeRef.current = timeLeft;
 
   useEffect(() => {
     const id = window.setInterval(() => {
       if (doneRef.current) return;
-      setTimeLeft((prev) => {
-        const next = Math.max(0, Math.round((prev - 0.1) * 10) / 10);
-        if (next <= 0 && !doneRef.current) {
-          doneRef.current = true;
-          const sc = scoreTusokRun(servedRef.current, mistakesRef.current, TARGET_SERVES);
-          onFinish(
-            sc,
-            `Lunch rush over! Served ${servedRef.current}/${TARGET_SERVES} crispy skewers (${mistakesRef.current} burnt/undercooked).`
-          );
-        }
-        return next;
-      });
+      const next = Math.max(0, Math.round((timeRef.current - 0.1) * 10) / 10);
+      timeRef.current = next;
+      setTimeLeft(next);
+      if (next <= 0) {
+        doneRef.current = true;
+        const sc = scoreTusokRun(servedRef.current, mistakesRef.current, TARGET_SERVES);
+        onFinish(
+          sc,
+          `Lunch rush over! Served ${servedRef.current}/${TARGET_SERVES} crispy skewers (${mistakesRef.current} burnt/undercooked).`
+        );
+        return;
+      }
 
       let newlyBurnt = 0;
       const nextSlots = slotsRef.current.map((slot, idx) => {
@@ -625,18 +629,17 @@ const JeepneySukliMiniGame: React.FC<{
   useEffect(() => {
     const id = window.setInterval(() => {
       if (doneRef.current) return;
-      setTimeLeft((prev) => {
-        const next = Math.max(0, Math.round((prev - 0.1) * 10) / 10);
-        if (next <= 0 && !doneRef.current) {
-          doneRef.current = true;
-          const sc = scoreSukliRun(correctRef.current, rounds.length, 0);
-          onFinish(
-            sc,
-            `Reached the terminal! Handed exact change for ${correctRef.current}/${rounds.length} Manila passengers.`
-          );
-        }
-        return next;
-      });
+      const next = Math.max(0, Math.round((timeRef.current - 0.1) * 10) / 10);
+      timeRef.current = next;
+      setTimeLeft(next);
+      if (next <= 0) {
+        doneRef.current = true;
+        const sc = scoreSukliRun(correctRef.current, rounds.length, 0);
+        onFinish(
+          sc,
+          `Reached the terminal! Handed exact change for ${correctRef.current}/${rounds.length} Manila passengers.`
+        );
+      }
     }, 100);
     return () => window.clearInterval(id);
   }, [onFinish, rounds.length]);

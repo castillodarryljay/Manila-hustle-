@@ -9,8 +9,10 @@ import {
   Landmark,
   MiniGameId,
   MiniGameResult,
+  NpcEntity,
   PartTimeJob,
   RomanceCharacter,
+  SchoolZone,
   StudentProgressState,
   TransitRoute,
 } from './game/types';
@@ -30,6 +32,7 @@ import {
   createInitialProgress,
   DEFAULT_CUSTOMIZATION,
   dormSelfStudy,
+  eatCampusCanteenMeal,
   eatKarinderyaMeal,
   evaluateGraduationEligibility,
   getUrgentDeadlineLabel,
@@ -40,6 +43,7 @@ import {
   saveProgressToStorage,
   sleepAtDorm,
   startSideHustle,
+  studyAtCampusLibrary,
   unwindAtLuneta,
 } from './game/simulation';
 import {
@@ -52,6 +56,8 @@ import {
   PLAYER_SPAWN,
   TILE_SIZE,
 } from './game/manilaMap';
+import { getPhCalendarInfo } from './game/phCalendar';
+import { getSchoolRoomNameAt } from './game/schoolMap';
 import {
   getCourseMeta,
   getNextQuizQuestion,
@@ -60,6 +66,9 @@ import {
 } from './game/storyData';
 import {
   createInitialWorld,
+  enterSchoolMap,
+  exitPlayerVehicle,
+  exitSchoolMap,
   InputState,
   spawnParticle,
   stepWorldSimulation,
@@ -81,6 +90,7 @@ import {
   ActiveMiniGameSession,
   StoryMiniGameModal,
 } from './components/StoryMiniGameModal';
+import { NpcDialogueModal } from './components/NpcDialogueModal';
 import { getMiniGameMeta } from './game/minigames';
 import { StatusModal } from './components/StatusModal';
 import { OfflineIndicator } from './components/PWAInstallButton';
@@ -91,30 +101,47 @@ function buildHudSnapshot(
   cameraMode: CameraMode
 ): HudSnapshot {
   const player = world.player;
-  const veh = player.inVehicleId
-    ? world.vehicles.find((v) => v.id === player.inVehicleId) ?? null
-    : null;
+  const inSchool = world.activeMap === 'school';
+  const veh =
+    !inSchool && player.inVehicleId
+      ? world.vehicles.find((v) => v.id === player.inVehicleId) ?? null
+      : null;
   const quest = STORY_QUESTS[progress.storyIndex];
   const questLm = quest ? getLandmarkById(quest.targetLandmarkId) : null;
-  const distPx = questLm
-    ? Math.hypot(questLm.interactX - player.x, questLm.interactY - player.y)
-    : 0;
+  const distPx =
+    !inSchool && questLm
+      ? Math.hypot(questLm.interactX - player.x, questLm.interactY - player.y)
+      : 0;
 
   const hustleDropLm = progress.activeHustle
     ? getLandmarkById(progress.activeHustle.dropoffLandmarkId)
     : null;
-  const hustleDistPx = hustleDropLm
-    ? Math.hypot(hustleDropLm.interactX - player.x, hustleDropLm.interactY - player.y)
-    : 0;
+  const hustleDistPx =
+    !inSchool && hustleDropLm
+      ? Math.hypot(hustleDropLm.interactX - player.x, hustleDropLm.interactY - player.y)
+      : 0;
 
   const corridor = getCorridorAt(player.x, player.y);
   const congVal = world.congestion[corridor];
   const floodWarning =
+    !inSchool &&
     (progress.weather === 'habagat_rain' || progress.weather === 'typhoon') &&
     isWorldPointFlooded(player.x, player.y);
 
+  const cal = getPhCalendarInfo(progress.day, progress.hour, progress.profile.course);
+
   let interactPrompt: string | null = null;
-  if (veh) {
+  if (inSchool) {
+    if (world.nearbySchoolZone) {
+      if (world.nearbySchoolZone.actionKind === 'exit_gate') {
+        interactPrompt = 'Exit to España Blvd';
+      } else {
+        interactPrompt = `Use ${world.nearbySchoolZone.shortName}`;
+      }
+    } else if (world.nearbyNpc) {
+      interactPrompt = `Talk to ${world.nearbyNpc.name}`;
+    }
+  } else if (veh) {
     interactPrompt = `Exit ${veh.signboard}`;
   } else if (world.nearbyLandmark) {
     const isHustleDropHere =
@@ -124,11 +151,17 @@ function buildHudSnapshot(
 
     if (isHustleDropHere) {
       interactPrompt = `Deliver ${progress.activeHustle!.cargoLabel} (+₱${progress.activeHustle!.payPhp})`;
+    } else if (world.nearbyLandmark.id === 'ubelt_campus') {
+      interactPrompt = isQuestHere
+        ? `Enter U-Belt Campus · ${quest.promptVerb}`
+        : 'Walk Inside U-Belt Campus';
     } else if (isQuestHere) {
       interactPrompt = `Quest: ${quest.promptVerb}`;
     } else {
       interactPrompt = `Enter ${world.nearbyLandmark.shortName}`;
     }
+  } else if (world.nearbyNpc) {
+    interactPrompt = `Talk to ${world.nearbyNpc.name}`;
   } else if (world.nearbyVehicle) {
     interactPrompt = `Drive ${world.nearbyVehicle.signboard}`;
   }
@@ -136,6 +169,7 @@ function buildHudSnapshot(
   const elig = evaluateGraduationEligibility(progress);
 
   return {
+    activeMap: world.activeMap,
     cash: progress.cash,
     energy: progress.energy,
     academics: progress.academics,
@@ -143,9 +177,20 @@ function buildHudSnapshot(
     social: progress.social,
     day: progress.day,
     hour: progress.hour,
+    calendarDateShort: cal.dateShort,
+    calendarWeekdayShort: cal.weekdayShort,
+    calendarTermLabel: cal.termLabel,
+    schedulePeriodShort: cal.period.shortLabel,
+    schedulePeriodLabel: cal.period.label,
+    scheduleIsClassActive: cal.period.isClassActive,
+    holidayName: cal.holidayName,
     weather: progress.weather,
-    districtName: DISTRICT_LABELS[getDistrictAt(player.x, player.y)],
-    streetName: getStreetNameAt(player.x, player.y),
+    districtName: inSchool
+      ? 'U-Belt State Univ.'
+      : DISTRICT_LABELS[getDistrictAt(player.x, player.y)],
+    streetName: inSchool
+      ? getSchoolRoomNameAt(player.x, player.y)
+      : getStreetNameAt(player.x, player.y),
     inVehicle: Boolean(veh),
     drifting: Boolean(veh && veh.drifting),
     vehicleLabel: veh ? veh.signboard : '',
@@ -201,6 +246,7 @@ export default function App() {
   const [activeModal, setActiveModal] = useState<ActiveModal>('none');
   const [activeInteraction, setActiveInteraction] = useState<ActiveInteraction | null>(null);
   const [activeMiniGame, setActiveMiniGame] = useState<ActiveMiniGameSession | null>(null);
+  const [activeNpc, setActiveNpc] = useState<NpcEntity | null>(null);
   const [savedRun, setSavedRun] = useState<StudentProgressState | null>(() =>
     loadProgressFromStorage()
   );
@@ -307,6 +353,7 @@ export default function App() {
         setActiveModal('none');
         setActiveInteraction(null);
         setActiveMiniGame(null);
+        setActiveNpc(null);
         clearInputs();
         if (next.outcome === 'graduated') {
           audioEngine.playVictory();
@@ -335,6 +382,7 @@ export default function App() {
       setActiveModal('none');
       setActiveInteraction(null);
       setActiveMiniGame(null);
+      setActiveNpc(null);
       clearInputs();
       setHud(buildHudSnapshot(worldRef.current, freshProgress, cameraModeRef.current));
       setScreen('playing');
@@ -359,11 +407,135 @@ export default function App() {
     setActiveModal('none');
     setActiveInteraction(null);
     setActiveMiniGame(null);
+    setActiveNpc(null);
     clearInputs();
     setHud(buildHudSnapshot(worldRef.current, savedRun, cameraModeRef.current));
     setScreen('playing');
     showToast(`Resumed ${savedRun.profile.name}'s run on Day ${savedRun.day}.`);
   }, [clearInputs, savedRun, showToast]);
+
+  const handleEnterSchoolCampus = useCallback(() => {
+    clearInputs();
+    enterSchoolMap(worldRef.current);
+    setActiveModal('none');
+    setActiveInteraction(null);
+    setActiveNpc(null);
+    audioEngine.playClick();
+    setHud(buildHudSnapshot(worldRef.current, progressRef.current, cameraModeRef.current));
+    showToast(
+      'Welcome inside U-Belt State University! Walk to Room 201 (West), Registrar (NW), Library (NE), or Canteen (East).'
+    );
+  }, [clearInputs, showToast]);
+
+  const handleInteractNpc = useCallback(
+    (npc: NpcEntity) => {
+      clearInputs();
+      setActiveNpc(npc);
+      setActiveModal('npc');
+    },
+    [clearInputs]
+  );
+
+  // Separate 3D School Campus Interior Room Interaction Handler!
+  const handleInteractSchoolZone = useCallback(
+    (zone: SchoolZone) => {
+      clearInputs();
+      const cur = progressRef.current;
+      const ubelt = getLandmarkById('ubelt_campus');
+
+      if (zone.actionKind === 'exit_gate') {
+        exitSchoolMap(worldRef.current);
+        audioEngine.playClick();
+        setHud(buildHudSnapshot(worldRef.current, cur, cameraModeRef.current));
+        showToast('Stepped out of U-Belt State University back onto España Blvd.');
+        return;
+      }
+
+      // Check if active progressive story quest targets U-Belt Campus and matches this interior room!
+      const activeQuest = STORY_QUESTS[cur.storyIndex];
+      if (activeQuest && activeQuest.targetLandmarkId === 'ubelt_campus') {
+        const isRegistrarQuest = Boolean(activeQuest.miniGameId === 'registrar_rush');
+        const isClassroomQuest = !isRegistrarQuest && activeQuest.actionType === 'study_quiz';
+
+        if (
+          (zone.actionKind === 'classroom' && isClassroomQuest) ||
+          (zone.actionKind === 'registrar' && isRegistrarQuest)
+        ) {
+          if (activeQuest.requiredCash && cur.cash < activeQuest.requiredCash) {
+            audioEngine.playAlert();
+            showToast(
+              `Need ₱${activeQuest.requiredCash} cash for "${activeQuest.title}". Complete a Side Hustle first!`
+            );
+            setActiveInteraction({ type: 'school_zone', zone });
+            setActiveModal('landmark');
+            return;
+          }
+
+          const isFinalDefense = cur.storyIndex === STORY_QUESTS.length - 1;
+          if (isFinalDefense && cur.tuitionPaid < cur.tuitionRequired) {
+            const left = cur.tuitionRequired - cur.tuitionPaid;
+            audioEngine.playAlert();
+            showToast(
+              `Registrar Hold: Walk to the Registrar (North-West) to clear ₱${left} Tuition before Final Defense!`
+            );
+            setActiveInteraction({ type: 'school_zone', zone });
+            setActiveModal('landmark');
+            return;
+          }
+          if (isFinalDefense) {
+            const course = getCourseMeta(cur.profile.course);
+            const currentGwa = academicsToGwa(cur.academics);
+            if (currentGwa > course.gwaRetentionMax) {
+              audioEngine.playAlert();
+              showToast(
+                `Academic Hold: Attend classes in Room 201 or study at the Library to improve GWA (${currentGwa.toFixed(2)}) to ≤ ${course.gwaRetentionMax.toFixed(2)}!`
+              );
+              setActiveInteraction({ type: 'school_zone', zone });
+              setActiveModal('landmark');
+              return;
+            }
+          }
+
+          if (activeQuest.actionType === 'study_quiz') {
+            const preferGeneral = activeQuest.id === 'q03_cet_exam';
+            const question = getNextQuizQuestion(
+              cur.profile.course,
+              cur.quizCursor,
+              preferGeneral
+            );
+            audioEngine.playClick();
+            setActiveInteraction({
+              type: 'quiz',
+              landmark: ubelt,
+              question,
+              mode: 'quest_exam',
+              title: activeQuest.title,
+            });
+            setActiveModal('quiz');
+            return;
+          }
+
+          if (activeQuest.miniGameId) {
+            audioEngine.playClick();
+            setActiveMiniGame({
+              miniGameId: activeQuest.miniGameId,
+              landmark: ubelt,
+              mode: 'quest',
+              title: activeQuest.title,
+              seed: cur.day * 31 + cur.storyIndex * 7 + cur.jobsWorked,
+            });
+            setActiveModal('minigame');
+            return;
+          }
+        }
+      }
+
+      // Open tailored campus room panel (Room 201, Registrar, Library, or Canteen)
+      setActiveInteraction({ type: 'school_zone', zone });
+      setActiveModal('landmark');
+    },
+    [clearInputs, showToast]
+  );
 
   // Direct GTA-style Open-World Quest & Side-Hustle Interaction (ZERO story choice popups!)
   const handleInteractLandmark = useCallback(
@@ -379,6 +551,45 @@ export default function App() {
         saveProgressToStorage(next);
         setSavedRun(next);
         commitProgress(next, true, true);
+        return;
+      }
+
+      // 1b. Entering U-Belt State University transitions directly into the separate 3D School Interior Map!
+      if (lm.id === 'ubelt_campus') {
+        const activeQuest = STORY_QUESTS[cur.storyIndex];
+        if (activeQuest && activeQuest.id === 'q02_commute_campus') {
+          const next = completeCurrentQuestStep(cur, lm.id);
+          enterSchoolMap(worldRef.current);
+          audioEngine.playCashChime();
+          spawnCelebrationBurst(worldRef.current, '#facc15');
+          saveProgressToStorage(next);
+          setSavedRun(next);
+          commitProgress(
+            {
+              ...next,
+              lastToast:
+                'Entered U-Belt State University! Walk West to Room 201 for your College Entrance Exam!',
+            },
+            true,
+            true
+          );
+          return;
+        }
+
+        enterSchoolMap(worldRef.current);
+        audioEngine.playClick();
+        setHud(buildHudSnapshot(worldRef.current, cur, cameraModeRef.current));
+        if (activeQuest && activeQuest.targetLandmarkId === 'ubelt_campus') {
+          const roomHint =
+            activeQuest.miniGameId === 'registrar_rush'
+              ? 'Registrar Office (North-West)'
+              : 'Room 201 Lecture Hall (West)';
+          showToast(`Entered U-Belt Campus! Walk to ${roomHint} for: ${activeQuest.title}`);
+        } else {
+          showToast(
+            'Entered U-Belt State University — visit Room 201, Registrar, Library, or ₱55 Canteen!'
+          );
+        }
         return;
       }
 
@@ -503,11 +714,15 @@ export default function App() {
 
   const callbacksRef = useRef({
     onInteractLandmark: handleInteractLandmark,
+    onInteractNpc: handleInteractNpc,
+    onInteractSchoolZone: handleInteractSchoolZone,
     onTriggerWorldBulletin: handleTriggerWorldBulletin,
     commitProgress,
   });
   callbacksRef.current = {
     onInteractLandmark: handleInteractLandmark,
+    onInteractNpc: handleInteractNpc,
+    onInteractSchoolZone: handleInteractSchoolZone,
     onTriggerWorldBulletin: handleTriggerWorldBulletin,
     commitProgress,
   };
@@ -602,7 +817,9 @@ export default function App() {
             const next = advanceGameTime(progressRef.current, hours);
             callbacksRef.current.commitProgress(next, true);
           },
-          () => callbacksRef.current.onTriggerWorldBulletin()
+          () => callbacksRef.current.onTriggerWorldBulletin(),
+          (npc) => callbacksRef.current.onInteractNpc(npc),
+          (zone) => callbacksRef.current.onInteractSchoolZone(zone)
         );
         needsRender = true;
       }
@@ -750,10 +967,19 @@ export default function App() {
           setActiveModal('none');
           setActiveInteraction(null);
           setActiveMiniGame(null);
+          setActiveNpc(null);
         } else {
           clearInputs();
           setScreen('paused');
         }
+        return;
+      }
+
+      if (curModal === 'npc' && (e.code === 'KeyE' || e.code === 'Enter' || e.code === 'Space')) {
+        e.preventDefault();
+        setActiveModal('none');
+        setActiveNpc(null);
+        audioEngine.playClick();
         return;
       }
 
@@ -900,6 +1126,10 @@ export default function App() {
     } else if (actionId === 'campus_tuition') {
       const rem = Math.max(0, cur.tuitionRequired - cur.tuitionPaid);
       next = payTuitionAtCampus(cur, lm.id, Math.min(400, rem));
+    } else if (actionId === 'campus_library_study') {
+      next = studyAtCampusLibrary(cur);
+    } else if (actionId === 'campus_canteen_meal') {
+      next = eatCampusCanteenMeal(cur);
     } else if (actionId === 'eat_meal') {
       next = eatKarinderyaMeal(cur, lm.id);
     } else if (actionId === 'luneta_unwind') {
@@ -994,6 +1224,12 @@ export default function App() {
 
   const handleBoardTransit = (route: TransitRoute, dest: Landmark) => {
     const world = worldRef.current;
+    if (world.activeMap === 'school') {
+      audioEngine.playAlert();
+      showToast('Step out of the University Main Gate first to board Manila transit.');
+      return;
+    }
+
     const res = applyTransitRide(
       progressRef.current,
       route,
@@ -1008,9 +1244,7 @@ export default function App() {
     }
 
     if (world.player.inVehicleId) {
-      const v = world.vehicles.find((veh) => veh.id === world.player.inVehicleId);
-      if (v) v.isPlayerDriven = false;
-      world.player.inVehicleId = null;
+      exitPlayerVehicle(world);
     }
 
     world.player.x = dest.interactX;
@@ -1147,7 +1381,7 @@ export default function App() {
         />
       )}
 
-      {/* Landmark Services & Interactive Classroom Learning Quiz (Zero Story Choice Popups!) */}
+      {/* Landmark Services, School Interior Rooms & Interactive Classroom Quiz */}
       {screen === 'playing' &&
         (activeModal === 'landmark' || activeModal === 'quiz') &&
         activeInteraction && (
@@ -1157,6 +1391,7 @@ export default function App() {
             onStartSideHustle={handleStartSideHustle}
             onStartMiniGame={handleStartMiniGameFromLandmark}
             onQuickLandmarkAction={handleQuickLandmarkAction}
+            onEnterSchoolCampus={handleEnterSchoolCampus}
             onRomanceDate={handleRomanceDate}
             onSubmitQuizResult={handleSubmitQuizResult}
             onClose={() => {
@@ -1166,6 +1401,20 @@ export default function App() {
             }}
           />
         )}
+
+      {/* Interactive Street & Campus Human NPC Dialogue */}
+      {screen === 'playing' && activeModal === 'npc' && activeNpc && (
+        <NpcDialogueModal
+          npc={activeNpc}
+          progress={progress}
+          onClose={() => {
+            setActiveModal('none');
+            setActiveNpc(null);
+            audioEngine.playClick();
+            setHud(buildHudSnapshot(worldRef.current, progressRef.current, cameraModeRef.current));
+          }}
+        />
+      )}
 
       {/* Story-Based Interactive Filipino Student Mini-Games */}
       {screen === 'playing' && activeModal === 'minigame' && activeMiniGame && (
@@ -1193,6 +1442,7 @@ export default function App() {
             setActiveModal('none');
             setActiveInteraction(null);
             setActiveMiniGame(null);
+            setActiveNpc(null);
             worldRef.current = createInitialWorld();
             worldRef.current.cameraX = PLAYER_SPAWN.x;
             worldRef.current.cameraY = PLAYER_SPAWN.y + 4 * TILE_SIZE;

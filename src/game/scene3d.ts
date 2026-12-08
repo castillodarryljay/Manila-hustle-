@@ -24,10 +24,14 @@ import {
 } from './manilaMap';
 import { STORY_QUESTS } from './storyData';
 import { createManilaTexturePack, ManilaTexturePack } from './textures3d';
+import { buildSchoolCampus3D } from './schoolScene3d';
+import { getSchoolTileAt, isSchoolTileSolid, SCHOOL_ZONES } from './schoolMap';
 import {
+  ActiveMapId,
   CameraMode,
   CharacterCustomization,
   Landmark,
+  NpcEntity,
   StudentProgressState,
   VehicleEntity,
 } from './types';
@@ -59,6 +63,14 @@ interface StudentRig {
   skinMat: THREE.MeshStandardMaterial;
   hairMat: THREE.MeshStandardMaterial;
   contactShadow: THREE.Mesh;
+}
+
+interface NpcRig {
+  root: THREE.Group;
+  leftLeg: THREE.Mesh;
+  rightLeg: THREE.Mesh;
+  leftArm: THREE.Mesh;
+  rightArm: THREE.Mesh;
 }
 
 function detectSoftwareGl(): boolean {
@@ -105,12 +117,21 @@ export class Manila3DScene {
   private readonly streetlampBulbMat: THREE.MeshStandardMaterial;
   private readonly windowGlowMat: THREE.MeshStandardMaterial;
 
+  // Dual World Roots (Instantaneous <1ms switching between Metro Manila & U-Belt Campus Interior!)
+  private readonly manilaRoot: THREE.Group;
+  private readonly schoolRoot: THREE.Group;
+
   // Dynamic entity rigs
   private readonly studentRig: StudentRig;
   private readonly vehicleRigs = new Map<string, VehicleRig>();
+  private readonly manilaNpcRigs = new Map<string, NpcRig>();
+  private readonly schoolNpcRigs = new Map<string, NpcRig>();
   private readonly particleMesh: THREE.InstancedMesh;
   private readonly dummy = new THREE.Object3D();
   private readonly tmpColor = new THREE.Color();
+  private readonly flashColor = new THREE.Color('#e0f2fe');
+  private readonly scratchTargetPos = new THREE.Vector3();
+  private readonly scratchTargetLook = new THREE.Vector3();
 
   // Camera state
   private camPos = new THREE.Vector3(117, 5.2, 19);
@@ -124,6 +145,7 @@ export class Manila3DScene {
   private cameraForwardXZ = { x: Math.cos(0.16), z: Math.sin(0.16) };
   private wasTitleTour = true;
   private lastCameraMode: CameraMode = 'chase';
+  private lastActiveMap: ActiveMapId = 'manila';
   private elapsed = 0;
   private contextLost = false;
 
@@ -231,14 +253,22 @@ export class Manila3DScene {
       roughness: 0.3,
     });
 
-    // Build Metro Manila 3D World!
+    // Create separate Manila and School Campus scene roots
+    this.manilaRoot = new THREE.Group();
+    this.scene.add(this.manilaRoot);
+
+    this.schoolRoot = buildSchoolCampus3D(this.textures, this.isSoftwareGl);
+    this.schoolRoot.visible = false;
+    this.scene.add(this.schoolRoot);
+
+    // Build Metro Manila 3D World inside manilaRoot!
     this.waterMesh = this.buildOceanAndRiver();
     const floodBuilt = this.buildTerrainAndCity();
     this.floodMesh = floodBuilt.floodMesh;
     this.floodMat = floodBuilt.floodMat;
     this.buildElevatedLrtViaduct();
     this.lrtTrainGroup = this.buildLrtTrain();
-    this.scene.add(this.lrtTrainGroup);
+    this.manilaRoot.add(this.lrtTrainGroup);
 
     const beacon = this.buildMissionBeacon('#facc15', '#fde047');
     this.beaconGroup = beacon.group;
@@ -251,7 +281,7 @@ export class Manila3DScene {
     this.hustleBeaconRing = hustleBeacon.ring;
     this.hustleBeaconBeam = hustleBeacon.beam;
     this.hustleBeaconGroup.visible = false;
-    this.scene.add(this.hustleBeaconGroup);
+    this.manilaRoot.add(this.hustleBeaconGroup);
 
     this.studentRig = this.buildStudentRig();
     this.scene.add(this.studentRig.root);
@@ -334,7 +364,7 @@ export class Manila3DScene {
     water.rotation.x = -Math.PI / 2;
     water.position.set(WORLD_W_M * 0.25, -0.32, WORLD_H_M * 0.5);
     water.receiveShadow = !this.isSoftwareGl;
-    this.scene.add(water);
+    this.manilaRoot.add(water);
     return water;
   }
 
@@ -416,7 +446,7 @@ export class Manila3DScene {
       }
       mesh.instanceMatrix.needsUpdate = true;
       mesh.computeBoundingSphere();
-      this.scene.add(mesh);
+      this.manilaRoot.add(mesh);
     };
 
     const flatTileGeo = new THREE.BoxGeometry(TILE_M + 0.02, 0.36, TILE_M + 0.02);
@@ -501,14 +531,14 @@ export class Manila3DScene {
     floodMesh.instanceMatrix.needsUpdate = true;
     floodMesh.visible = false;
     floodMesh.frustumCulled = false;
-    this.scene.add(floodMesh);
+    this.manilaRoot.add(floodMesh);
 
     // Distant Metro Manila Hinterland Backdrop (soft green hills/suburbs East/North/South so world never ends in an abrupt cliff)
     const apronMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.95 });
     const eastApron = new THREE.Mesh(new THREE.PlaneGeometry(240, 560), apronMat);
     eastApron.rotation.x = -Math.PI / 2;
     eastApron.position.set(WORLD_W_M + 118, -0.35, WORLD_H_M * 0.5);
-    this.scene.add(eastApron);
+    this.manilaRoot.add(eastApron);
 
     // Instanced Filler Urban Manila Skyline Buildings
     this.buildFillerBuildings();
@@ -562,7 +592,7 @@ export class Manila3DScene {
       });
       inst.instanceMatrix.needsUpdate = true;
       inst.computeBoundingSphere();
-      this.scene.add(inst);
+      this.manilaRoot.add(inst);
     };
     makeDashInst(yellowDashes, '#facc15');
     makeDashInst(whiteDashes, '#e2e8f0');
@@ -626,19 +656,19 @@ export class Manila3DScene {
       body.position.set(cx, heightM * 0.5, cz);
       body.castShadow = !this.isSoftwareGl;
       body.receiveShadow = !this.isSoftwareGl;
-      this.scene.add(body);
+      this.manilaRoot.add(body);
 
       // Rooftop parapet trim + mechanical penthouse / water tank for authentic Manila skyline silhouette
       const cap = new THREE.Mesh(new THREE.BoxGeometry(wM + 0.35, 0.55, dM + 0.35), roofMat);
       cap.position.set(cx, heightM + 0.22, cz);
-      this.scene.add(cap);
+      this.manilaRoot.add(cap);
 
       const penthouse = new THREE.Mesh(
         new THREE.BoxGeometry(wM * 0.42, isGlass ? 2.2 : 1.4, dM * 0.42),
         acUnitMat
       );
       penthouse.position.set(cx + wM * 0.12, heightM + (isGlass ? 1.4 : 0.9), cz - dM * 0.1);
-      this.scene.add(penthouse);
+      this.manilaRoot.add(penthouse);
     }
   }
 
@@ -904,9 +934,9 @@ export class Manila3DScene {
     );
     pad.rotation.x = -Math.PI / 2;
     pad.position.set(lm.interactX * WORLD_SCALE, 0.05, lm.interactY * WORLD_SCALE);
-    this.scene.add(pad);
+    this.manilaRoot.add(pad);
 
-    this.scene.add(group);
+    this.manilaRoot.add(group);
   }
 
   private buildElevatedLrtViaduct(): void {
@@ -924,18 +954,18 @@ export class Manila3DScene {
     deck.position.set(xM, 4.7, (startZ + endZ) * 0.5);
     deck.castShadow = !this.isSoftwareGl;
     deck.receiveShadow = !this.isSoftwareGl;
-    this.scene.add(deck);
+    this.manilaRoot.add(deck);
 
     // Side safety parapets + steel tracks
     for (const sx of [-1.35, 1.35]) {
       const parapet = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.65, length), concreteMat);
       parapet.position.set(xM + sx, 5.2, (startZ + endZ) * 0.5);
-      this.scene.add(parapet);
+      this.manilaRoot.add(parapet);
     }
     for (const rx of [-0.55, 0.55]) {
       const rail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.12, length), railMat);
       rail.position.set(xM + rx, 5.12, (startZ + endZ) * 0.5);
-      this.scene.add(rail);
+      this.manilaRoot.add(rail);
     }
 
     // Concrete T-Piers spaced every 4 tiles (8m) — instanced!
@@ -955,7 +985,7 @@ export class Manila3DScene {
     });
     pierInst.instanceMatrix.needsUpdate = true;
     pierInst.computeBoundingSphere();
-    this.scene.add(pierInst);
+    this.manilaRoot.add(pierInst);
   }
 
   private buildLrtTrain(): THREE.Group {
@@ -1024,7 +1054,7 @@ export class Manila3DScene {
     });
     trunks.instanceMatrix.needsUpdate = true;
     trunks.computeBoundingSphere();
-    this.scene.add(trunks);
+    this.manilaRoot.add(trunks);
 
     if (palms.length > 0) {
       const palmCrowns = new THREE.InstancedMesh(crownGeo, palmMat, palms.length);
@@ -1038,7 +1068,7 @@ export class Manila3DScene {
       });
       palmCrowns.instanceMatrix.needsUpdate = true;
       palmCrowns.computeBoundingSphere();
-      this.scene.add(palmCrowns);
+      this.manilaRoot.add(palmCrowns);
     }
 
     if (acacias.length > 0) {
@@ -1053,7 +1083,7 @@ export class Manila3DScene {
       });
       acaciaCrowns.instanceMatrix.needsUpdate = true;
       acaciaCrowns.computeBoundingSphere();
-      this.scene.add(acaciaCrowns);
+      this.manilaRoot.add(acaciaCrowns);
     }
   }
 
@@ -1087,8 +1117,8 @@ export class Manila3DScene {
     poles.computeBoundingSphere();
     bulbs.instanceMatrix.needsUpdate = true;
     bulbs.computeBoundingSphere();
-    this.scene.add(poles);
-    this.scene.add(bulbs);
+    this.manilaRoot.add(poles);
+    this.manilaRoot.add(bulbs);
   }
 
   private buildMissionBeacon(
@@ -1224,6 +1254,109 @@ export class Manila3DScene {
     this.studentRig.skinMat.color.set(profile.skinTone);
     this.studentRig.hairMat.color.set(profile.hairColor);
     this.studentRig.torsoMat.color.set(profile.outfitColor);
+  }
+
+  /**
+   * Builds a composite multi-part 3D Human NPC rig (grounded contact shadow, articulated legs/arms,
+   * torso uniform/outfit, optional student backpack, stylized hair, and eyes).
+   */
+  private buildNpcRig(npc: NpcEntity, parentGroup: THREE.Group): NpcRig {
+    const root = new THREE.Group();
+
+    const skinMat = new THREE.MeshStandardMaterial({ color: npc.skinTone, roughness: 0.72 });
+    const hairMat = new THREE.MeshStandardMaterial({ color: npc.hairColor, roughness: 0.82 });
+    const shirtMat = new THREE.MeshStandardMaterial({ color: npc.shirtColor, roughness: 0.62 });
+    const pantsMat = new THREE.MeshStandardMaterial({ color: npc.pantsColor, roughness: 0.82 });
+    const shoeMat = new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.65 });
+    const eyeMat = new THREE.MeshBasicMaterial({ color: '#0f172a' });
+
+    const contactShadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.3, 1.3),
+      new THREE.MeshBasicMaterial({
+        map: this.textures.contactShadowMap,
+        transparent: true,
+        depthWrite: false,
+      })
+    );
+    contactShadow.rotation.x = -Math.PI / 2;
+    contactShadow.position.y = 0.04;
+    root.add(contactShadow);
+
+    const legGeo = new THREE.BoxGeometry(0.22, 0.56, 0.24);
+    legGeo.translate(0, -0.28, 0);
+    const leftLeg = new THREE.Mesh(legGeo, pantsMat);
+    leftLeg.position.set(0, 0.62, -0.14);
+    const rightLeg = new THREE.Mesh(legGeo, pantsMat);
+    rightLeg.position.set(0, 0.62, 0.14);
+
+    const shoeGeo = new THREE.BoxGeometry(0.3, 0.12, 0.24);
+    const leftShoe = new THREE.Mesh(shoeGeo, shoeMat);
+    leftShoe.position.set(0.04, -0.54, 0);
+    leftLeg.add(leftShoe);
+    const rightShoe = new THREE.Mesh(shoeGeo, shoeMat);
+    rightShoe.position.set(0.04, -0.54, 0);
+    rightLeg.add(rightShoe);
+    root.add(leftLeg, rightLeg);
+
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.66, 0.54), shirtMat);
+    torso.position.set(0, 0.96, 0);
+    torso.castShadow = !this.isSoftwareGl;
+    root.add(torso);
+
+    if (npc.hasBackpack) {
+      const bag = new THREE.Mesh(
+        new THREE.BoxGeometry(0.22, 0.48, 0.4),
+        new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.78 })
+      );
+      bag.position.set(-0.26, 0.98, 0);
+      root.add(bag);
+    }
+
+    const armGeo = new THREE.BoxGeometry(0.18, 0.5, 0.18);
+    armGeo.translate(0, -0.22, 0);
+    const leftArm = new THREE.Mesh(armGeo, skinMat);
+    leftArm.position.set(0, 1.22, -0.36);
+    const rightArm = new THREE.Mesh(armGeo, skinMat);
+    rightArm.position.set(0, 1.22, 0.36);
+    root.add(leftArm, rightArm);
+
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.46, 0.46), skinMat);
+    head.position.set(0, 1.54, 0);
+    root.add(head);
+
+    const hair = new THREE.Mesh(new THREE.BoxGeometry(0.51, 0.19, 0.51), hairMat);
+    hair.position.set(-0.02, 1.79, 0);
+    root.add(hair);
+
+    const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.07, 0.06), eyeMat);
+    eyeL.position.set(0.22, 1.56, -0.1);
+    const eyeR = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.07, 0.06), eyeMat);
+    eyeR.position.set(0.22, 1.56, 0.1);
+    root.add(eyeL, eyeR);
+
+    parentGroup.add(root);
+    return { root, leftLeg, rightLeg, leftArm, rightArm };
+  }
+
+  private syncNpcList(
+    npcs: NpcEntity[],
+    rigMap: Map<string, NpcRig>,
+    parentGroup: THREE.Group
+  ): void {
+    for (const npc of npcs) {
+      let rig = rigMap.get(npc.id);
+      if (!rig) {
+        rig = this.buildNpcRig(npc, parentGroup);
+        rigMap.set(npc.id, rig);
+      }
+      rig.root.position.set(npc.x * WORLD_SCALE, 0, npc.y * WORLD_SCALE);
+      rig.root.rotation.y = -Math.atan2(npc.facingY, npc.facingX);
+      const stride = npc.speed > 0 && npc.pauseTimer <= 0 ? Math.sin(npc.walkDist * 0.25) * 0.48 : 0;
+      rig.leftLeg.rotation.z = stride;
+      rig.rightLeg.rotation.z = -stride;
+      rig.leftArm.rotation.z = -stride * 0.75;
+      rig.rightArm.rotation.z = stride * 0.75;
+    }
   }
 
   private buildVehicleRig(v: VehicleEntity): VehicleRig {
@@ -1445,7 +1578,7 @@ export class Manila3DScene {
     contactShadow.position.y = 0.03;
     root.add(contactShadow);
 
-    this.scene.add(root);
+    this.manilaRoot.add(root);
     return { root, body, wheels, headlightMat, taillightMat, contactShadow };
   }
 
@@ -1502,7 +1635,7 @@ export class Manila3DScene {
 
     // Apply Typhoon Lightning Flash
     if (lightningFlash > 0.05) {
-      this.tmpColor.set(skyHex).lerp(new THREE.Color('#e0f2fe'), lightningFlash * 0.85);
+      this.tmpColor.set(skyHex).lerp(this.flashColor, lightningFlash * 0.85);
       (this.scene.background as THREE.Color).copy(this.tmpColor);
       if (this.scene.fog instanceof THREE.Fog) {
         this.scene.fog.color.copy(this.tmpColor);
@@ -1551,69 +1684,115 @@ export class Manila3DScene {
     const clampedDt = Math.min(dt, 0.05);
     this.elapsed += clampedDt;
 
-    this.updateAtmosphere(progress, world.lightningFlash, clampedDt);
+    const inSchool = world.activeMap === 'school' && !isTitleTour;
+    this.manilaRoot.visible = !inSchool;
+    this.schoolRoot.visible = inSchool;
 
-    // Sync Elevated LRT-1 Train
-    this.lrtTrainGroup.position.set(
-      world.lrtTrain.x * WORLD_SCALE,
-      5.15,
-      world.lrtTrain.y * WORLD_SCALE
-    );
+    if (inSchool) {
+      // Bright, warm sunlit university courtyard lighting inside U-Belt Campus!
+      (this.scene.background as THREE.Color).set('#93c5fd');
+      if (this.scene.fog instanceof THREE.Fog) {
+        this.scene.fog.color.set('#bfdbfe');
+        this.scene.fog.near = 48;
+        this.scene.fog.far = 145;
+      }
+      this.sunLight.intensity = 1.95;
+      this.sunLight.color.set('#fff7ed');
+      this.hemiLight.intensity = 0.92;
+      this.ambientNightGlow.intensity = 0.35;
 
-    // Sync Golden Quest Beacon at active progressive quest target
-    const quest = STORY_QUESTS[progress.storyIndex];
-    if (quest) {
-      const lm = getLandmarkById(quest.targetLandmarkId);
-      this.beaconGroup.visible = true;
-      this.beaconGroup.position.set(lm.interactX * WORLD_SCALE, 0, lm.interactY * WORLD_SCALE);
-      const pulse = 1 + Math.sin(this.elapsed * 4.5) * 0.16;
-      this.beaconRing.scale.set(pulse, pulse, 1);
-      this.beaconRing.rotation.z = this.elapsed * 1.4;
-      this.beaconBeam.rotation.y = this.elapsed * 0.8;
+      // Sync Campus Human NPCs!
+      this.syncNpcList(world.schoolNpcs, this.schoolNpcRigs, this.schoolRoot);
+
+      // Position Golden Quest Beacon inside matching School Room if active quest is at U-Belt Campus!
+      const quest = STORY_QUESTS[progress.storyIndex];
+      if (quest && quest.targetLandmarkId === 'ubelt_campus') {
+        const targetZoneId =
+          quest.miniGameId === 'registrar_rush'
+            ? 'school_registrar'
+            : quest.actionType === 'study_quiz' || quest.id === 'q16_final_defense'
+            ? 'school_classroom'
+            : 'school_classroom';
+        const z = SCHOOL_ZONES.find((sz) => sz.id === targetZoneId);
+        if (z) {
+          this.beaconGroup.visible = true;
+          this.beaconGroup.position.set(z.interactX * WORLD_SCALE, 0, z.interactY * WORLD_SCALE);
+          const pulse = 1 + Math.sin(this.elapsed * 4.5) * 0.16;
+          this.beaconRing.scale.set(pulse, pulse, 1);
+          this.beaconRing.rotation.z = this.elapsed * 1.4;
+          this.beaconBeam.rotation.y = this.elapsed * 0.8;
+        }
+      } else {
+        this.beaconGroup.visible = false;
+      }
     } else {
-      this.beaconGroup.visible = false;
-    }
+      this.updateAtmosphere(progress, world.lightningFlash, clampedDt);
 
-    // Sync Cyan Side-Hustle Delivery Beacon when a physical hustle contract is active
-    if (progress.activeHustle) {
-      const dropLm = getLandmarkById(progress.activeHustle.dropoffLandmarkId);
-      this.hustleBeaconGroup.visible = true;
-      this.hustleBeaconGroup.position.set(
-        dropLm.interactX * WORLD_SCALE,
-        0,
-        dropLm.interactY * WORLD_SCALE
+      // Sync Elevated LRT-1 Train
+      this.lrtTrainGroup.position.set(
+        world.lrtTrain.x * WORLD_SCALE,
+        5.15,
+        world.lrtTrain.y * WORLD_SCALE
       );
-      const hPulse = 1 + Math.sin(this.elapsed * 5.2 + 1.1) * 0.18;
-      this.hustleBeaconRing.scale.set(hPulse, hPulse, 1);
-      this.hustleBeaconRing.rotation.z = -this.elapsed * 1.6;
-      this.hustleBeaconBeam.rotation.y = -this.elapsed * 0.9;
-    } else {
-      this.hustleBeaconGroup.visible = false;
-    }
 
-    // Sync All Vehicles (Create 3D rig lazily for every entity)
-    const isDark = progress.hour >= 18 || progress.hour < 6 || progress.weather === 'typhoon';
-    for (const v of world.vehicles) {
-      let rig = this.vehicleRigs.get(v.id);
-      if (!rig) {
-        rig = this.buildVehicleRig(v);
-        this.vehicleRigs.set(v.id, rig);
+      // Sync Golden Quest Beacon at active progressive quest target
+      const quest = STORY_QUESTS[progress.storyIndex];
+      if (quest) {
+        const lm = getLandmarkById(quest.targetLandmarkId);
+        this.beaconGroup.visible = true;
+        this.beaconGroup.position.set(lm.interactX * WORLD_SCALE, 0, lm.interactY * WORLD_SCALE);
+        const pulse = 1 + Math.sin(this.elapsed * 4.5) * 0.16;
+        this.beaconRing.scale.set(pulse, pulse, 1);
+        this.beaconRing.rotation.z = this.elapsed * 1.4;
+        this.beaconBeam.rotation.y = this.elapsed * 0.8;
+      } else {
+        this.beaconGroup.visible = false;
       }
 
-      rig.root.position.set(v.x * WORLD_SCALE, 0, v.y * WORLD_SCALE);
-      rig.root.rotation.y = -v.angle;
-
-      // Apply 3D Suspension Physics (pitch, roll, bounceY) & spinning wheels!
-      rig.body.position.y = v.bounceY * WORLD_SCALE;
-      rig.body.rotation.z = -v.pitch;
-      rig.body.rotation.x = v.roll;
-
-      for (const w of rig.wheels) {
-        w.rotation.z = -v.wheelSpin;
+      // Sync Cyan Side-Hustle Delivery Beacon when a physical hustle contract is active
+      if (progress.activeHustle) {
+        const dropLm = getLandmarkById(progress.activeHustle.dropoffLandmarkId);
+        this.hustleBeaconGroup.visible = true;
+        this.hustleBeaconGroup.position.set(
+          dropLm.interactX * WORLD_SCALE,
+          0,
+          dropLm.interactY * WORLD_SCALE
+        );
+        const hPulse = 1 + Math.sin(this.elapsed * 5.2 + 1.1) * 0.18;
+        this.hustleBeaconRing.scale.set(hPulse, hPulse, 1);
+        this.hustleBeaconRing.rotation.z = -this.elapsed * 1.6;
+        this.hustleBeaconBeam.rotation.y = -this.elapsed * 0.9;
+      } else {
+        this.hustleBeaconGroup.visible = false;
       }
 
-      rig.headlightMat.emissiveIntensity = isDark ? 2.4 : 0.45;
-      rig.taillightMat.emissiveIntensity = v.drifting || isDark ? 2.0 : 0.4;
+      // Sync All Vehicles (Create 3D rig lazily for every entity)
+      const isDark = progress.hour >= 18 || progress.hour < 6 || progress.weather === 'typhoon';
+      for (const v of world.vehicles) {
+        let rig = this.vehicleRigs.get(v.id);
+        if (!rig) {
+          rig = this.buildVehicleRig(v);
+          this.vehicleRigs.set(v.id, rig);
+        }
+
+        rig.root.position.set(v.x * WORLD_SCALE, 0, v.y * WORLD_SCALE);
+        rig.root.rotation.y = -v.angle;
+
+        // Apply 3D Suspension Physics (pitch, roll, bounceY) & spinning wheels!
+        rig.body.position.y = v.bounceY * WORLD_SCALE;
+        rig.body.rotation.z = -v.pitch;
+        rig.body.rotation.x = v.roll;
+
+        for (const w of rig.wheels) {
+          w.rotation.z = -v.wheelSpin;
+        }
+
+        rig.headlightMat.emissiveIntensity = isDark ? 2.4 : 0.45;
+        rig.taillightMat.emissiveIntensity = v.drifting || isDark ? 2.0 : 0.4;
+      }
+
+      // Sync Metro Manila Street Human NPCs!
+      this.syncNpcList(world.npcs, this.manilaNpcRigs, this.manilaRoot);
     }
 
     // Sync Customizable 3D HD-Pixel Student (hidden when driving OR in First-Person POV mode!)
@@ -1685,10 +1864,19 @@ export class Manila3DScene {
     this.renderer.render(this.scene, this.camera);
   }
 
-  private isCameraPosInsideBuilding(xM: number, yM: number, zM: number): boolean {
-    if (yM > 14.5) return false;
+  private isCameraPosInsideBuilding(
+    xM: number,
+    yM: number,
+    zM: number,
+    activeMap: ActiveMapId
+  ): boolean {
     const tx = Math.floor(xM / TILE_M);
     const ty = Math.floor(zM / TILE_M);
+    if (activeMap === 'school') {
+      if (yM > 4.6) return false;
+      return isSchoolTileSolid(getSchoolTileAt(tx, ty));
+    }
+    if (yM > 14.5) return false;
     return getTileAt(tx, ty) === TILE_BUILDING;
   }
 
@@ -1696,21 +1884,25 @@ export class Manila3DScene {
     anchorX: number,
     anchorY: number,
     anchorZ: number,
-    desiredPos: THREE.Vector3
+    desiredPos: THREE.Vector3,
+    activeMap: ActiveMapId
   ): void {
     // Check 6 sample points along the ray from player/vehicle to camera;
-    // if a building blocks the camera, pull cleanly closer and lift slightly above street clutter!
+    // if a building/wall blocks the camera, pull cleanly closer and lift slightly above clutter!
     const samples = 6;
     for (let i = 1; i <= samples; i++) {
       const t = i / samples;
       const sx = anchorX + (desiredPos.x - anchorX) * t;
       const sy = anchorY + (desiredPos.y - anchorY) * t;
       const sz = anchorZ + (desiredPos.z - anchorZ) * t;
-      if (this.isCameraPosInsideBuilding(sx, sy, sz)) {
-        const safeT = Math.max(0.28, (i - 1) / samples);
+      if (this.isCameraPosInsideBuilding(sx, sy, sz, activeMap)) {
+        const safeT = Math.max(0.32, (i - 1) / samples);
         desiredPos.x = anchorX + (desiredPos.x - anchorX) * safeT;
         desiredPos.z = anchorZ + (desiredPos.z - anchorZ) * safeT;
-        desiredPos.y = Math.max(desiredPos.y, 6.2 + (1 - safeT) * 5.0);
+        desiredPos.y = Math.max(
+          desiredPos.y,
+          (activeMap === 'school' ? 5.2 : 6.2) + (1 - safeT) * 3.8
+        );
         return;
       }
     }
@@ -1770,12 +1962,21 @@ export class Manila3DScene {
     cameraMode: CameraMode,
     dt: number
   ): void {
-    const targetPos = new THREE.Vector3();
-    const targetLook = new THREE.Vector3();
+    const targetPos = this.scratchTargetPos;
+    const targetLook = this.scratchTargetLook;
     let targetFov = 48;
-    const snapNow = this.wasTitleTour !== isTitleTour || this.lastCameraMode !== cameraMode;
+    const mapChanged = this.lastActiveMap !== world.activeMap;
+    if (mapChanged && world.activeMap === 'school') {
+      // Face straight North into the sunny Campus Courtyard & Flagpole!
+      this.chaseYaw = -Math.PI / 2;
+      this.lookPitch = 0.04;
+      this.isoYaw = -Math.PI / 2;
+    }
+    const snapNow =
+      this.wasTitleTour !== isTitleTour || this.lastCameraMode !== cameraMode || mapChanged;
     this.wasTitleTour = isTitleTour;
     this.lastCameraMode = cameraMode;
+    this.lastActiveMap = world.activeMap;
 
     const activeVeh = world.player.inVehicleId
       ? world.vehicles.find((v) => v.id === world.player.inVehicleId) ?? null
@@ -1875,7 +2076,7 @@ export class Manila3DScene {
         const camDist = 8.8 + speedFrac * 2.0;
         const camHeight = Math.max(2.6, Math.min(9.2, 4.9 + speedFrac * 0.5 - this.lookPitch * 4.5));
         targetPos.set(vx - fx * camDist, camHeight, vz - fz * camDist);
-        this.resolveCameraOcclusion(vx, 1.5, vz, targetPos);
+        this.resolveCameraOcclusion(vx, 1.5, vz, targetPos, world.activeMap);
         targetLook.set(vx + fx * 6.5, 1.8 + this.lookPitch * 4.0, vz + fz * 6.5);
         targetFov = 50 + speedFrac * 8 + (activeVeh.drifting ? 4 : 0);
         this.cameraForwardXZ = { x: fx, z: fz };
@@ -1887,9 +2088,10 @@ export class Manila3DScene {
         const fx = Math.cos(this.chaseYaw);
         const fz = Math.sin(this.chaseYaw);
 
+        const camDist = world.activeMap === 'school' ? 6.2 : 6.8;
         const camHeight = Math.max(2.3, Math.min(8.4, 4.6 + py * 0.45 - this.lookPitch * 4.2));
-        targetPos.set(px - fx * 6.8, camHeight, pz - fz * 6.8);
-        this.resolveCameraOcclusion(px, 1.4 + py, pz, targetPos);
+        targetPos.set(px - fx * camDist, camHeight, pz - fz * camDist);
+        this.resolveCameraOcclusion(px, 1.4 + py, pz, targetPos, world.activeMap);
         targetLook.set(px + fx * 6.0, 1.75 + py * 0.35 + this.lookPitch * 4.2, pz + fz * 6.0);
         targetFov = 50;
         this.cameraForwardXZ = { x: fx, z: fz };

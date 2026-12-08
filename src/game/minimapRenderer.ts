@@ -17,21 +17,43 @@ import {
   WORLD_WIDTH,
   getLandmarkById,
 } from './manilaMap';
+import {
+  SCHOOL_COLS,
+  SCHOOL_GRID,
+  SCHOOL_HEIGHT,
+  SCHOOL_ROWS,
+  SCHOOL_WIDTH,
+  SCHOOL_ZONES,
+  STILE_CANTEEN,
+  STILE_CLASSROOM,
+  STILE_COURTYARD,
+  STILE_GRASS,
+  STILE_LIBRARY,
+  STILE_PROP_SOLID,
+  STILE_REGISTRAR,
+  STILE_WALL,
+} from './schoolMap';
 import { STORY_QUESTS } from './storyData';
 import { StudentProgressState } from './types';
 import { WorldSimulation } from './worldEngine';
 
 export class MinimapRenderer {
   private baseCanvas: HTMLCanvasElement;
+  private schoolCanvas: HTMLCanvasElement;
 
   constructor(width = 140, height = 110) {
     this.baseCanvas = document.createElement('canvas');
     this.baseCanvas.width = width;
     this.baseCanvas.height = height;
-    this.bakeBase(width, height);
+    this.bakeManilaBase(width, height);
+
+    this.schoolCanvas = document.createElement('canvas');
+    this.schoolCanvas.width = width;
+    this.schoolCanvas.height = height;
+    this.bakeSchoolBase(width, height);
   }
 
-  private bakeBase(w: number, h: number): void {
+  private bakeManilaBase(w: number, h: number): void {
     const ctx = this.baseCanvas.getContext('2d');
     if (!ctx) return;
     ctx.imageSmoothingEnabled = false;
@@ -70,16 +92,10 @@ export class MinimapRenderer {
           default:
             ctx.fillStyle = '#525d6d';
         }
-        ctx.fillRect(
-          Math.floor(x * cw),
-          Math.floor(y * ch),
-          Math.ceil(cw),
-          Math.ceil(ch)
-        );
+        ctx.fillRect(Math.floor(x * cw), Math.floor(y * ch), Math.ceil(cw), Math.ceil(ch));
       }
     }
 
-    // Highlight landmark roofs on radar
     for (const lm of LANDMARKS) {
       ctx.fillStyle = lm.roofColor;
       ctx.fillRect(
@@ -91,6 +107,50 @@ export class MinimapRenderer {
     }
   }
 
+  private bakeSchoolBase(w: number, h: number): void {
+    const ctx = this.schoolCanvas.getContext('2d');
+    if (!ctx) return;
+    ctx.imageSmoothingEnabled = false;
+
+    const cw = w / SCHOOL_COLS;
+    const ch = h / SCHOOL_ROWS;
+
+    for (let y = 0; y < SCHOOL_ROWS; y++) {
+      for (let x = 0; x < SCHOOL_COLS; x++) {
+        const tile = SCHOOL_GRID[y * SCHOOL_COLS + x];
+        switch (tile) {
+          case STILE_WALL:
+            ctx.fillStyle = '#334155';
+            break;
+          case STILE_PROP_SOLID:
+            ctx.fillStyle = '#64748b';
+            break;
+          case STILE_GRASS:
+            ctx.fillStyle = '#15803d';
+            break;
+          case STILE_COURTYARD:
+            ctx.fillStyle = '#94a3b8';
+            break;
+          case STILE_CLASSROOM:
+            ctx.fillStyle = '#0369a1';
+            break;
+          case STILE_REGISTRAR:
+            ctx.fillStyle = '#a16207';
+            break;
+          case STILE_LIBRARY:
+            ctx.fillStyle = '#5b21b6';
+            break;
+          case STILE_CANTEEN:
+            ctx.fillStyle = '#c2410c';
+            break;
+          default:
+            ctx.fillStyle = '#cbd5e1';
+        }
+        ctx.fillRect(Math.floor(x * cw), Math.floor(y * ch), Math.ceil(cw), Math.ceil(ch));
+      }
+    }
+  }
+
   public render(
     ctx: CanvasRenderingContext2D,
     w: number,
@@ -99,6 +159,32 @@ export class MinimapRenderer {
     progress: StudentProgressState
   ): void {
     ctx.imageSmoothingEnabled = false;
+
+    if (world.activeMap === 'school') {
+      ctx.drawImage(this.schoolCanvas, 0, 0, w, h);
+      const sx = w / SCHOOL_WIDTH;
+      const sy = h / SCHOOL_HEIGHT;
+
+      // Zone markers (Room 201, Registrar, Library, Canteen, Gate)
+      for (const z of SCHOOL_ZONES) {
+        ctx.fillStyle = z.color;
+        ctx.fillRect(z.interactX * sx - 3, z.interactY * sy - 3, 6, 6);
+      }
+
+      // Campus human NPCs
+      for (const npc of world.schoolNpcs) {
+        ctx.fillStyle = '#fda4af';
+        ctx.fillRect(npc.x * sx - 1.5, npc.y * sy - 1.5, 3, 3);
+      }
+
+      // Student player dot
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(world.player.x * sx - 3, world.player.y * sy - 3, 6, 6);
+      ctx.fillStyle = '#22c55e';
+      ctx.fillRect(world.player.x * sx - 2, world.player.y * sy - 2, 4, 4);
+      return;
+    }
+
     ctx.drawImage(this.baseCanvas, 0, 0, w, h);
 
     const sx = w / WORLD_WIDTH;
@@ -107,6 +193,11 @@ export class MinimapRenderer {
     for (const v of world.vehicles) {
       ctx.fillStyle = v.kind === 'jeepney' ? '#f59e0b' : '#cbd5e1';
       ctx.fillRect(v.x * sx - 1, v.y * sy - 1, 2, 2);
+    }
+
+    for (const npc of world.npcs) {
+      ctx.fillStyle = '#f9a8d4';
+      ctx.fillRect(npc.x * sx - 1, npc.y * sy - 1, 2, 2);
     }
 
     const quest = STORY_QUESTS[progress.storyIndex];

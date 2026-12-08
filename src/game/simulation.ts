@@ -21,6 +21,7 @@ import {
 } from './storyData';
 import { getLandmarkById } from './manilaMap';
 import { getLandmarkMiniGameId, getMiniGameMeta } from './minigames';
+import { getPhCalendarInfo } from './phCalendar';
 
 export const DEFAULT_CUSTOMIZATION: CharacterCustomization = {
   name: 'Miguel',
@@ -68,6 +69,7 @@ export function createDailyCaps(day: number): DailyCapsState {
     datesHad: 0,
     minigamesPlayed: 0,
     dormStudiedToday: false,
+    libraryStudiedToday: false,
     unwoundToday: false,
     sleptToday: false,
   };
@@ -161,7 +163,7 @@ export function createInitialProgress(
     weatherTimerHours: 9,
     activeEventIdsSeen: [],
     deadlines,
-    lastToast: 'Day 1 · 7:30 AM: Press [E] at Sampaloc Dorm to pack your school bag!',
+    lastToast: 'Mon, Aug 11 · 7:30 AM: Press [E] at Sampaloc Dorm to pack your school bag!',
     outcome: 'none',
     outcomeReason: '',
     honorsLabel: '',
@@ -261,6 +263,15 @@ export function canBoardTransitFromPosition(
 
 export function canAttendClass(state: StudentProgressState): ActionEligibility {
   const course = getCourseMeta(state.profile.course);
+  const cal = getPhCalendarInfo(state.day, state.hour, state.profile.course);
+  if (!cal.isSchoolDay) {
+    return {
+      ok: false,
+      reason: cal.holidayName
+        ? `Walang Pasok (${cal.holidayName}) — Campus Library & Registrar remain open!`
+        : 'Sunday (No Regular Classes) — Rest, study at Library, or run side hustles!',
+    };
+  }
   if (state.hour < SCHOOL_HOURS.open || state.hour >= SCHOOL_HOURS.close) {
     return { ok: false, reason: 'Campus classes open 7:00 AM – 8:00 PM only' };
   }
@@ -275,6 +286,29 @@ export function canAttendClass(state: StudentProgressState): ActionEligibility {
       ok: false,
       reason: `Need at least ${course.studyDrain + 5} Energy to focus in class`,
     };
+  }
+  return { ok: true };
+}
+
+export function canLibraryStudy(state: StudentProgressState): ActionEligibility {
+  if (state.dailyCaps.libraryStudiedToday) {
+    return { ok: false, reason: 'Already studied at the University Library today (max 1/day)' };
+  }
+  if (state.energy < 16) {
+    return { ok: false, reason: 'Need at least 16 Energy to study at the Library' };
+  }
+  return { ok: true };
+}
+
+export function canEatCanteenMeal(state: StudentProgressState): ActionEligibility {
+  if (state.dailyCaps.mealsEaten >= DAILY_LIMITS.meals) {
+    return {
+      ok: false,
+      reason: `Full for today (${DAILY_LIMITS.meals}/${DAILY_LIMITS.meals} meals eaten)`,
+    };
+  }
+  if (state.cash < 55) {
+    return { ok: false, reason: 'Need ₱55 student canteen cash' };
   }
   return { ok: true };
 }
@@ -609,7 +643,9 @@ export function attendClassWithQuiz(
   }
 
   const course = getCourseMeta(state.profile.course);
-  const acadGain = answeredCorrectly ? 11 : 5;
+  const cal = getPhCalendarInfo(state.day, state.hour, state.profile.course);
+  const onTimeBonus = cal.period.isClassActive ? 2 : 0;
+  const acadGain = (answeredCorrectly ? 11 : 5) + onTimeBonus;
   const socialGain = state.profile.course === 'ba_comm' ? 4 : 3;
 
   let next: StudentProgressState = {
@@ -625,11 +661,54 @@ export function attendClassWithQuiz(
       classesAttended: state.dailyCaps.classesAttended + 1,
     },
     lastToast: answeredCorrectly
-      ? `Aced ${course.shortCode} class quiz! +${acadGain} Academics · GWA improved!`
-      : `Attended ${course.shortCode} lecture (+${acadGain} Academics). Review that concept for exams!`,
+      ? `Aced ${course.shortCode} class quiz! +${acadGain} Academics${onTimeBonus > 0 ? ' (On-Time Schedule Bonus!)' : ''} · GWA improved!`
+      : `Attended ${course.shortCode} lecture (+${acadGain} Academics${onTimeBonus > 0 ? ', On-Time Bonus' : ''}). Review that concept for exams!`,
   };
 
-  next = advanceGameTime(next, 2.5);
+  next = advanceGameTime(next, 2.0);
+  return checkEndConditions(next);
+}
+
+export function studyAtCampusLibrary(state: StudentProgressState): StudentProgressState {
+  if (state.outcome !== 'none') return state;
+  const check = canLibraryStudy(state);
+  if (!check.ok) {
+    return { ...state, lastToast: check.reason ?? 'Cannot study at the Library right now.' };
+  }
+
+  let next: StudentProgressState = {
+    ...state,
+    energy: clamp(state.energy - 14, 0, 100),
+    academics: clamp(state.academics + 6, 0, 100),
+    weeklyProductiveActions: state.weeklyProductiveActions + 1,
+    dailyCaps: {
+      ...state.dailyCaps,
+      libraryStudiedToday: true,
+    },
+    lastToast: 'Quiet research at U-Belt Library (+6 Academics, -14 Energy).',
+  };
+  next = advanceGameTime(next, 1.5);
+  return checkEndConditions(next);
+}
+
+export function eatCampusCanteenMeal(state: StudentProgressState): StudentProgressState {
+  if (state.outcome !== 'none') return state;
+  const check = canEatCanteenMeal(state);
+  if (!check.ok) {
+    return { ...state, lastToast: check.reason ?? 'Cannot eat at Canteen right now.' };
+  }
+
+  let next: StudentProgressState = {
+    ...state,
+    cash: state.cash - 55,
+    energy: clamp(state.energy + 34, 0, 100),
+    dailyCaps: {
+      ...state.dailyCaps,
+      mealsEaten: state.dailyCaps.mealsEaten + 1,
+    },
+    lastToast: `Ate School Canteen Siomai Rice & Gulaman (-₱55, +34 Energy). Meals: ${state.dailyCaps.mealsEaten + 1}/${DAILY_LIMITS.meals}.`,
+  };
+  next = advanceGameTime(next, 0.5);
   return checkEndConditions(next);
 }
 
@@ -1297,6 +1376,7 @@ export function parseVerifiedSave(raw: string): StudentProgressState | null {
         ...d.dailyCaps,
         minigamesPlayed:
           typeof d.dailyCaps.minigamesPlayed === 'number' ? d.dailyCaps.minigamesPlayed : 0,
+        libraryStudiedToday: Boolean(d.dailyCaps.libraryStudiedToday),
       },
     };
   } catch {
