@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" shape-rendering="crispEdges">
+  <rect width="512" height="512" fill="#12161c"/>
+  <!-- Outer gold & crimson Philippine signboard border -->
+  <rect x="28" y="28" width="456" height="456" fill="#18202c" stroke="#f59e0b" stroke-width="16"/>
+  <rect x="48" y="48" width="416" height="416" fill="none" stroke="#dc2626" stroke-width="8"/>
+  <!-- Tropical Manila sky backdrop -->
+  <rect x="64" y="64" width="384" height="224" fill="#0ea5e9"/>
+  <rect x="64" y="216" width="384" height="72" fill="#fb923c"/>
+  <!-- Golden Sun -->
+  <rect x="336" y="96" width="64" height="64" fill="#fde047"/>
+  <!-- Asphalt road -->
+  <rect x="64" y="288" width="384" height="160" fill="#272e3a"/>
+  <rect x="112" y="360" width="72" height="16" fill="#facc15"/>
+  <rect x="240" y="360" width="72" height="16" fill="#facc15"/>
+  <rect x="368" y="360" width="48" height="16" fill="#facc15"/>
+  <!-- Iconic Sarao Jeepney Front Silhouette -->
+  <rect x="136" y="160" width="240" height="24" fill="#e2e8f0"/>
+  <rect x="152" y="184" width="208" height="56" fill="#1d4ed8"/>
+  <rect x="168" y="196" width="176" height="36" fill="#0f172a"/>
+  <rect x="184" y="204" width="48" height="12" fill="#38bdf8"/>
+  <rect x="256" y="212" width="72" height="14" fill="#facc15"/>
+  <!-- Chrome Hood & Fiesta Bumper -->
+  <rect x="144" y="240" width="224" height="80" fill="#f59e0b"/>
+  <rect x="160" y="256" width="192" height="48" fill="#cbd5e1"/>
+  <rect x="192" y="264" width="128" height="32" fill="#334155"/>
+  <!-- Headlights -->
+  <rect x="152" y="264" width="28" height="24" fill="#fef08a"/>
+  <rect x="332" y="264" width="28" height="24" fill="#fef08a"/>
+  <!-- Bumper & Tires -->
+  <rect x="128" y="316" width="256" height="20" fill="#e2e8f0"/>
+  <rect x="144" y="336" width="48" height="36" fill="#0f172a"/>
+  <rect x="320" y="336" width="48" height="36" fill="#0f172a"/>
+  <!-- Bottom Ribbon -->
+  <rect x="64" y="396" width="384" height="52" fill="#1d4ed8"/>
+  <rect x="64" y="396" width="384" height="6" fill="#60a5fa"/>
+  <text x="256" y="432" text-anchor="middle" fill="#fef08a" font-family="monospace" font-size="32" font-weight="bold">MANILA 3D</text>
+</svg>

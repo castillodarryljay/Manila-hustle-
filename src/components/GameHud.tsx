@@ -1,0 +1,429 @@
+import React, { useEffect, useState } from 'react';
+import { HudSnapshot } from '../game/types';
+import { formatManilaTime } from '../game/simulation';
+import { RADIO_STATIONS } from '../game/audio';
+
+interface GameHudProps {
+  hud: HudSnapshot;
+  minimapCanvasRef: React.RefObject<HTMLCanvasElement | null>;
+  toastMessage: string | null;
+  onOpenMap: () => void;
+  onOpenDashboard: () => void;
+  onToggleCamera: () => void;
+  onCycleRadio: () => void;
+  onToggleMute: () => void;
+  onPause: () => void;
+  onVirtualDir: (dir: 'up' | 'down' | 'left' | 'right', pressed: boolean) => void;
+  onVirtualJumpOrDrift: (pressed: boolean) => void;
+  onVirtualInteract: () => void;
+  onVirtualHorn: () => void;
+}
+
+const WEATHER_LABELS: Record<HudSnapshot['weather'], string> = {
+  clear: 'Sunny',
+  overcast: 'Humid',
+  habagat_rain: 'Habagat Rain',
+  typhoon: 'Typhoon #3',
+};
+
+export const GameHud: React.FC<GameHudProps> = ({
+  hud,
+  minimapCanvasRef,
+  toastMessage,
+  onOpenMap,
+  onOpenDashboard,
+  onToggleCamera,
+  onCycleRadio,
+  onToggleMute,
+  onPause,
+  onVirtualDir,
+  onVirtualJumpOrDrift,
+  onVirtualInteract,
+  onVirtualHorn,
+}) => {
+  const [showTouchPad, setShowTouchPad] = useState(false);
+
+  useEffect(() => {
+    const checkMobile = () => {
+      const isNarrowOrTouch =
+        window.innerWidth <= 860 ||
+        'ontouchstart' in window ||
+        navigator.maxTouchPoints > 0;
+      setShowTouchPad(isNarrowOrTouch);
+    };
+    checkMobile();
+    window.addEventListener('resize', checkMobile);
+    return () => window.removeEventListener('resize', checkMobile);
+  }, []);
+
+  const stationMeta =
+    RADIO_STATIONS.find((s) => s.id === hud.radioStation) ?? RADIO_STATIONS[0];
+
+  const energyLow = hud.energy <= 25;
+  const gwaDanger = hud.gwa > 2.75;
+
+  const bindHold = (dir: 'up' | 'down' | 'left' | 'right') => ({
+    onPointerDown: (e: React.PointerEvent) => {
+      e.preventDefault();
+      onVirtualDir(dir, true);
+    },
+    onPointerUp: (e: React.PointerEvent) => {
+      e.preventDefault();
+      onVirtualDir(dir, false);
+    },
+    onPointerLeave: () => onVirtualDir(dir, false),
+    onPointerCancel: () => onVirtualDir(dir, false),
+  });
+
+  return (
+    <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-2.5 sm:p-4">
+      {/* Low-energy peripheral warning vignette */}
+      {energyLow && (
+        <div
+          className="fixed inset-0 pointer-events-none"
+          style={{
+            boxShadow: 'inset 0 0 70px rgba(220, 38, 38, 0.45)',
+          }}
+        />
+      )}
+
+      {/* TOP ROW: Compact Left Vitality/Mission Cluster & Right Clock/Radio/Utility Cluster */}
+      <div className="flex items-start justify-between gap-1.5 sm:gap-2 w-full min-w-0">
+        {/* Top-Left Student Status Cluster */}
+        <div className="pixel-panel px-2 py-1.5 sm:px-3.5 sm:py-2.5 w-[184px] sm:w-auto sm:max-w-[300px] shrink-0 pointer-events-auto">
+          <div className="flex items-baseline justify-between gap-1.5 sm:gap-3">
+            <div className="flex items-baseline gap-1">
+              <span className="hidden sm:inline text-[10px] font-pixel text-slate-400">PHP</span>
+              <span
+                className={`font-mono-num text-sm sm:text-xl font-bold text-stroke-dark ${
+                  hud.cash < 150 ? 'text-red-400' : 'text-amber-300'
+                }`}
+              >
+                ₱{Math.round(hud.cash)}
+              </span>
+            </div>
+            <div className="flex items-baseline gap-1.5 sm:gap-2.5">
+              <div className="flex items-baseline gap-0.5 sm:gap-1">
+                <span className="text-[9px] sm:text-[10px] font-pixel text-slate-400">GWA</span>
+                <span
+                  className={`font-mono-num text-xs sm:text-base font-bold ${
+                    gwaDanger ? 'text-red-400' : 'text-emerald-300'
+                  }`}
+                >
+                  {hud.gwa.toFixed(2)}
+                </span>
+              </div>
+              <div className="hidden sm:flex items-baseline gap-1">
+                <span className="text-[10px] font-pixel text-slate-400">SOC</span>
+                <span className="font-mono-num text-xs sm:text-sm font-bold text-rose-300">
+                  {Math.round(hud.social)}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Energy bar with text label */}
+          <div className="mt-1 sm:mt-1.5 space-y-1">
+            <div className="flex items-center gap-1.5 sm:gap-2">
+              <span className="text-[9px] sm:text-[10px] font-pixel text-slate-300 w-7 sm:w-10">ENG</span>
+              <div className="flex-1 h-2 sm:h-2.5 bg-slate-900 border border-slate-600 overflow-hidden">
+                <div
+                  className={`h-full transition-transform duration-150 origin-left ${
+                    energyLow ? 'bg-red-500' : 'bg-emerald-400'
+                  }`}
+                  style={{ transform: `scaleX(${Math.max(0, Math.min(1, hud.energy / 100))})` }}
+                />
+              </div>
+              <span className="font-mono-num text-[10px] sm:text-[11px] text-slate-200 w-6 sm:w-7 text-right">
+                {Math.round(hud.energy)}
+              </span>
+            </div>
+          </div>
+
+          {/* Active Objective one-liner */}
+          <div className="mt-1.5 sm:mt-2 pt-1 sm:pt-1.5 border-t border-slate-700/90 text-[10px] sm:text-[11px] leading-tight">
+            <div className="text-amber-300 font-pixel truncate">
+              {hud.missionTargetName} · {Math.round(hud.missionDistanceM)}m
+            </div>
+            <div className="text-slate-300 truncate mt-0.5">{hud.missionTitle}</div>
+          </div>
+        </div>
+
+        {/* Top-Right Time, Weather, Radio & Utility Controls */}
+        <div className="flex flex-col items-end gap-1 sm:gap-1.5 min-w-0 max-w-[178px] sm:max-w-none pointer-events-auto">
+          <div className="flex items-center gap-1 sm:gap-1.5">
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label="Open NCR Transit Map"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onOpenMap();
+              }}
+              className="pixel-btn bg-slate-900/95 hover:bg-slate-800 text-amber-300 border-slate-500 px-1.5 sm:px-2.5 py-1 sm:py-1.5 text-[10px] sm:text-[11px] font-pixel cursor-pointer whitespace-nowrap"
+            >
+              <span className="sm:hidden">Map</span>
+              <span className="hidden sm:inline">Map [M]</span>
+            </button>
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label="Toggle 3D Camera Mode"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onToggleCamera();
+              }}
+              className="hidden sm:inline-flex pixel-btn bg-slate-900/95 hover:bg-slate-800 text-emerald-300 border-slate-500 px-2.5 py-1.5 text-[11px] font-pixel cursor-pointer whitespace-nowrap"
+            >
+              {hud.cameraMode === 'chase' ? '3D Cam [C]' : 'Iso Cam [C]'}
+            </button>
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label="Open Student Portal Dashboard"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onOpenDashboard();
+              }}
+              className="pixel-btn bg-slate-900/95 hover:bg-slate-800 text-sky-300 border-slate-500 px-1.5 sm:px-2.5 py-1 sm:py-1.5 text-[10px] sm:text-[11px] font-pixel cursor-pointer whitespace-nowrap"
+            >
+              Portal
+            </button>
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label={hud.muted ? 'Unmute audio' : 'Mute audio'}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onToggleMute();
+              }}
+              className="pixel-btn bg-slate-900/95 hover:bg-slate-800 text-slate-200 border-slate-500 w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center cursor-pointer shrink-0"
+            >
+              <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-current" aria-hidden="true">
+                {hud.muted ? (
+                  <path d="M16.5 12l4.5 4.5-1.5 1.5L15 13.5 10.5 18H6v-5H3v-2h3V6h4.5l4.5 4.5L19.5 6 21 7.5 16.5 12z" />
+                ) : (
+                  <path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z" />
+                )}
+              </svg>
+            </button>
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label="Pause game"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onPause();
+              }}
+              className="pixel-btn bg-slate-900/95 hover:bg-slate-800 text-slate-200 border-slate-500 w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center cursor-pointer shrink-0"
+            >
+              <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-current" aria-hidden="true">
+                <path d="M6 5h4v14H6V5zm8 0h4v14h-4V5z" />
+              </svg>
+            </button>
+          </div>
+
+          <div className="pixel-panel px-2 py-1 sm:px-2.5 sm:py-1.5 text-right text-[10px] sm:text-[11px] font-mono-num max-w-full">
+            <div className="text-white font-bold truncate">
+              D{hud.day} · {formatManilaTime(hud.hour)} ·{' '}
+              <span
+                className={
+                  hud.weather === 'typhoon'
+                    ? 'text-red-400'
+                    : hud.weather === 'habagat_rain'
+                    ? 'text-sky-300'
+                    : 'text-amber-300'
+                }
+              >
+                {WEATHER_LABELS[hud.weather]}
+              </span>
+            </div>
+            <div className="mt-0.5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                tabIndex={-1}
+                aria-label="Toggle 3D Camera Mode"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onToggleCamera();
+                }}
+                className="sm:hidden text-[9px] font-pixel text-emerald-300 cursor-pointer"
+              >
+                {hud.cameraMode === 'chase' ? 'CAM:3D' : 'CAM:ISO'}
+              </button>
+              <button
+                type="button"
+                tabIndex={-1}
+                aria-label="Switch Chiptune Radio Station"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onCycleRadio();
+                }}
+                className="text-[9px] sm:text-[10px] font-pixel text-amber-300 hover:text-amber-200 cursor-pointer truncate max-w-full"
+              >
+                FM {stationMeta.freq} · {stationMeta.name}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* CENTER-TOP TOAST / FLOOD WARNING (brief non-blocking strip) */}
+      <div className="flex flex-col items-center gap-1.5 pointer-events-none my-auto">
+        {hud.floodWarning && (
+          <div className="pixel-panel-warm px-3 py-1 text-xs font-pixel text-amber-200">
+            BAHA ALERT · Flooded Road Slowdown
+          </div>
+        )}
+        {toastMessage && (
+          <div className="pixel-panel px-3.5 py-1.5 text-xs sm:text-sm text-amber-100 max-w-md text-center">
+            {toastMessage}
+          </div>
+        )}
+      </div>
+
+      {/* BOTTOM ROW: Street/Prompt + Touch Controls + Live NCR Minimap */}
+      <div className="flex items-end justify-between gap-2">
+        {/* Bottom-Left: Street Location, Prompt & Mobile D-pad */}
+        <div className="flex flex-col items-start gap-2 pointer-events-auto">
+          {hud.interactPrompt && (
+            <button
+              type="button"
+              tabIndex={-1}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onVirtualInteract();
+              }}
+              className="pixel-btn bg-amber-500 hover:bg-amber-400 text-slate-950 font-pixel text-xs px-3.5 py-2 cursor-pointer whitespace-nowrap"
+            >
+              [E] {hud.interactPrompt}
+            </button>
+          )}
+
+          {showTouchPad && (
+            <div className="grid grid-cols-3 gap-1 w-32 h-32 select-none">
+              <div />
+              <button
+                type="button"
+                aria-label="Move Up"
+                className="pixel-btn bg-slate-900/90 text-white border-slate-500 font-pixel text-sm flex items-center justify-center"
+                {...bindHold('up')}
+              >
+                ▲
+              </button>
+              <div />
+              <button
+                type="button"
+                aria-label="Move Left"
+                className="pixel-btn bg-slate-900/90 text-white border-slate-500 font-pixel text-sm flex items-center justify-center"
+                {...bindHold('left')}
+              >
+                ◀
+              </button>
+              <div className="bg-slate-900/60 border border-slate-700" />
+              <button
+                type="button"
+                aria-label="Move Right"
+                className="pixel-btn bg-slate-900/90 text-white border-slate-500 font-pixel text-sm flex items-center justify-center"
+                {...bindHold('right')}
+              >
+                ▶
+              </button>
+              <div />
+              <button
+                type="button"
+                aria-label="Move Down"
+                className="pixel-btn bg-slate-900/90 text-white border-slate-500 font-pixel text-sm flex items-center justify-center"
+                {...bindHold('down')}
+              >
+                ▼
+              </button>
+              <div />
+            </div>
+          )}
+
+          <div className="pixel-panel px-2.5 py-1.5 text-[11px] font-mono-num">
+            <div className="text-white font-semibold">
+              {hud.streetName} · {hud.districtName}
+            </div>
+            <div className="text-slate-300 text-[10px] flex items-center gap-1.5 flex-wrap">
+              <span>Traffic: {hud.congestionLevel}</span>
+              {hud.inVehicle && (
+                <span>
+                  · {hud.vehicleLabel} ({Math.round(hud.speedKph)} km/h)
+                </span>
+              )}
+              {hud.drifting && (
+                <span className="text-amber-300 font-pixel">· DRIFT!</span>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Bottom-Right: Mobile Action Buttons + Live NCR Minimap */}
+        <div className="flex flex-col items-end gap-2 pointer-events-auto">
+          {showTouchPad && (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                aria-label={hud.inVehicle ? 'Drift Handbrake' : 'Jump'}
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  onVirtualJumpOrDrift(true);
+                }}
+                onPointerUp={(e) => {
+                  e.preventDefault();
+                  onVirtualJumpOrDrift(false);
+                }}
+                onPointerLeave={() => onVirtualJumpOrDrift(false)}
+                onPointerCancel={() => onVirtualJumpOrDrift(false)}
+                className="pixel-btn bg-emerald-600 text-white border-emerald-300 font-pixel text-[11px] px-2.5 py-2.5 cursor-pointer"
+              >
+                {hud.inVehicle ? 'DRIFT' : 'JUMP'}
+              </button>
+              {hud.inVehicle && (
+                <button
+                  type="button"
+                  aria-label="Honk vehicle horn"
+                  onClick={onVirtualHorn}
+                  className="pixel-btn bg-yellow-500 text-slate-950 font-pixel text-[11px] px-2.5 py-2.5 cursor-pointer"
+                >
+                  HORN
+                </button>
+              )}
+              <button
+                type="button"
+                aria-label="Interact or Enter Vehicle"
+                onClick={onVirtualInteract}
+                className="pixel-btn bg-amber-500 text-slate-950 font-pixel text-[11px] px-3.5 py-2.5 cursor-pointer"
+              >
+                {hud.inVehicle ? 'EXIT' : 'ACT'}
+              </button>
+            </div>
+          )}
+
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label="Open Full NCR Transit Map"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onOpenMap();
+            }}
+            className="pixel-panel p-1 cursor-pointer group"
+          >
+            <canvas
+              ref={minimapCanvasRef}
+              width={140}
+              height={110}
+              className="w-[112px] h-[88px] sm:w-[140px] sm:h-[110px] block pixel-canvas"
+            />
+            <div className="text-[9px] font-pixel text-amber-300 text-center pt-0.5">
+              NCR RADAR · TAP MAP
+            </div>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

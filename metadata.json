@@ -1,0 +1,6 @@
+{
+  "name": "Manila 8-Bit: Iskolar Run",
+  "description": "An 8-bit pixel-art open-world Metro Manila GTA-style driving and Filipino student survival RPG. Commute via jeepneys, juggle part-time jobs, navigate typhoons and enrollment queues, and graduate from senior high to college.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
