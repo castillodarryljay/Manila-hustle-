@@ -8,10 +8,11 @@ import {
 } from '../game/manilaMap';
 import {
   calculateTransitTrip,
+  canBoardTransitFromPosition,
   computeMetroCongestion,
   congestionToLabel,
 } from '../game/simulation';
-import { STORY_MISSIONS } from '../game/storyData';
+import { STORY_QUESTS } from '../game/storyData';
 import { Landmark, StudentProgressState, TransitRoute } from '../game/types';
 
 interface TransitMapModalProps {
@@ -34,8 +35,10 @@ export const TransitMapModal: React.FC<TransitMapModalProps> = ({
     TRANSIT_ROUTES.find((r) => r.id === selectedRouteId) ?? TRANSIT_ROUTES[0];
   const congestion = computeMetroCongestion(progress.hour, progress.weather);
   const tripInfo = calculateTransitTrip(selectedRoute, progress.hour, progress.weather);
-  const activeMission = STORY_MISSIONS[progress.storyIndex];
-  const missionLmId = activeMission?.landmarkId ?? null;
+  const proximity = canBoardTransitFromPosition(selectedRoute, playerX, playerY);
+  const activeQuest = STORY_QUESTS[progress.storyIndex];
+  const questLmId = activeQuest?.targetLandmarkId ?? null;
+  const hustleLmId = progress.activeHustle?.dropoffLandmarkId ?? null;
 
   const corridorStats = [
     { label: 'EDSA', val: congestion.edsa },
@@ -66,7 +69,7 @@ export const TransitMapModal: React.FC<TransitMapModalProps> = ({
               NCR Geographic Map &amp; Local Transit Navigator
             </h2>
             <p className="text-xs text-slate-300 mt-0.5">
-              Compare real-time Manila traffic congestion and ride Jeepneys, LRT-1, or TODA Tricycles.
+              Walk or drive near a route stop to board Jeepneys, LRT-1, or TODA Tricycles (no global teleport).
             </p>
           </div>
           <button
@@ -133,17 +136,11 @@ export const TransitMapModal: React.FC<TransitMapModalProps> = ({
               </text>
 
               {/* Major Real Arteries */}
-              {/* Roxas Blvd */}
               <line x1="72" y1="20" x2="72" y2="420" stroke="#475569" strokeWidth="5" />
-              {/* Taft Ave / LRT-1 */}
               <line x1="188" y1="70" x2="188" y2="415" stroke="#22c55e" strokeWidth="4" strokeDasharray="6 3" />
-              {/* España Blvd */}
               <line x1="150" y1="56" x2="435" y2="56" stroke={progress.weather === 'typhoon' ? '#38bdf8' : '#64748b'} strokeWidth="6" />
-              {/* Recto Ave */}
               <line x1="72" y1="76" x2="435" y2="76" stroke="#475569" strokeWidth="5" />
-              {/* Gil Puyat / Ayala */}
               <line x1="72" y1="272" x2="535" y2="272" stroke="#475569" strokeWidth="5" />
-              {/* EDSA Highway */}
               <line
                 x1="435"
                 y1="15"
@@ -184,10 +181,11 @@ export const TransitMapModal: React.FC<TransitMapModalProps> = ({
                 const mx = (lm.interactX / WORLD_WIDTH) * 560;
                 const my = (lm.interactY / WORLD_HEIGHT) * 440;
                 const isOnRoute = selectedRoute.stops.includes(lm.id);
-                const isMission = lm.id === missionLmId;
+                const isQuest = lm.id === questLmId;
+                const isHustle = lm.id === hustleLmId;
                 return (
                   <g key={lm.id}>
-                    {isMission && (
+                    {isQuest && (
                       <circle
                         cx={mx}
                         cy={my}
@@ -197,12 +195,30 @@ export const TransitMapModal: React.FC<TransitMapModalProps> = ({
                         strokeWidth="2"
                       />
                     )}
+                    {isHustle && (
+                      <circle
+                        cx={mx}
+                        cy={my}
+                        r="14"
+                        fill="none"
+                        stroke="#22d3ee"
+                        strokeWidth="2"
+                      />
+                    )}
                     <rect
                       x={mx - 4}
                       y={my - 4}
                       width="8"
                       height="8"
-                      fill={isMission ? '#facc15' : isOnRoute ? selectedRoute.color : '#94a3b8'}
+                      fill={
+                        isQuest
+                          ? '#facc15'
+                          : isHustle
+                          ? '#22d3ee'
+                          : isOnRoute
+                          ? selectedRoute.color
+                          : '#94a3b8'
+                      }
                       stroke="#0f172a"
                       strokeWidth="1.5"
                     />
@@ -210,7 +226,7 @@ export const TransitMapModal: React.FC<TransitMapModalProps> = ({
                       x={mx}
                       y={my - 8}
                       textAnchor="middle"
-                      fill={isMission ? '#fef08a' : isOnRoute ? '#ffffff' : '#cbd5e1'}
+                      fill={isQuest ? '#fef08a' : isHustle ? '#67e8f9' : isOnRoute ? '#ffffff' : '#cbd5e1'}
                       fontSize="8"
                       style={{ fontFamily: "'Plus Jakarta Sans', sans-serif", fontWeight: 700 }}
                     >
@@ -232,12 +248,12 @@ export const TransitMapModal: React.FC<TransitMapModalProps> = ({
             </svg>
 
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300 px-1">
-              <span>Green Dot: You · Yellow Ring: Active Mission</span>
-              <span>Cash Available: ₱{Math.round(progress.cash)}</span>
+              <span>Green: You · Yellow: Quest · Cyan: Side Hustle</span>
+              <span>Cash: ₱{Math.round(progress.cash)}</span>
             </div>
           </div>
 
-          {/* Transit Route Selector & Stop Boarding Panel */}
+          {/* Transit Route Selector & Proximity-Checked Stop Boarding Panel */}
           <div className="lg:col-span-5 flex flex-col gap-3">
             <div>
               <h3 className="font-pixel text-xs text-amber-300 mb-2">
@@ -247,7 +263,10 @@ export const TransitMapModal: React.FC<TransitMapModalProps> = ({
                 {TRANSIT_ROUTES.map((r) => {
                   const active = r.id === selectedRoute.id;
                   const info = calculateTransitTrip(r, progress.hour, progress.weather);
-                  const servesMission = missionLmId !== null && r.stops.includes(missionLmId);
+                  const prox = canBoardTransitFromPosition(r, playerX, playerY);
+                  const servesTarget =
+                    (questLmId !== null && r.stops.includes(questLmId)) ||
+                    (hustleLmId !== null && r.stops.includes(hustleLmId));
                   return (
                     <button
                       key={r.id}
@@ -261,11 +280,22 @@ export const TransitMapModal: React.FC<TransitMapModalProps> = ({
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-semibold truncate">
-                          {r.name} {servesMission ? '★' : ''}
+                          {r.name} {servesTarget ? '★' : ''}
                         </span>
                         <span className="font-mono-num text-xs text-amber-300 shrink-0">
                           ₱{info.farePhp} · {info.travelMinutes}m
                         </span>
+                      </div>
+                      <div className="text-[10px] mt-0.5 font-mono-num">
+                        {prox.ok ? (
+                          <span className="text-emerald-400">
+                            AT STOP ({prox.nearestStopName}) · Ready to Board
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">
+                            Nearest stop: {prox.nearestStopName} ({prox.distanceM}m away)
+                          </span>
+                        )}
                       </div>
                     </button>
                   );
@@ -274,42 +304,58 @@ export const TransitMapModal: React.FC<TransitMapModalProps> = ({
             </div>
 
             <div className="border-t border-slate-700 pt-3 flex-1 flex flex-col">
-              <div className="flex items-baseline justify-between mb-2">
+              <div className="flex items-baseline justify-between mb-1.5">
                 <h3 className="font-pixel text-xs text-sky-300">
                   02. Board to Destination Stop
                 </h3>
                 <span className="font-mono-num text-[11px] text-slate-300">
-                  Student Fare ₱{tripInfo.farePhp} · Est. {tripInfo.travelMinutes} mins
+                  ₱{tripInfo.farePhp} · -{tripInfo.energyCost} ENG · {tripInfo.travelMinutes}m
                 </span>
               </div>
+
+              {!proximity.ok && (
+                <div className="mb-2 px-3 py-2 bg-amber-950/50 border border-amber-500/70 text-[11px] text-amber-200">
+                  Walk or drive within 40m of <strong>{proximity.nearestStopName}</strong> stop ({proximity.distanceM}m away) to board this route.
+                </div>
+              )}
 
               <div className="flex flex-col gap-1.5">
                 {selectedRoute.stops.map((stopId) => {
                   const lm = getLandmarkById(stopId);
-                  const canAfford = progress.cash >= tripInfo.farePhp;
-                  const isMission = lm.id === missionLmId;
+                  const distToThisStop = Math.hypot(lm.interactX - playerX, lm.interactY - playerY);
+                  const alreadyHere = distToThisStop < 90;
+                  const canBoard =
+                    proximity.ok && !alreadyHere && progress.cash >= tripInfo.farePhp;
+                  const isQuest = lm.id === questLmId;
+                  const isHustle = lm.id === hustleLmId;
                   return (
                     <button
                       key={lm.id}
                       type="button"
-                      disabled={!canAfford}
+                      disabled={!canBoard}
                       onClick={() => onBoardTransit(selectedRoute, lm)}
                       className={`flex items-center justify-between gap-2 px-3 py-2.5 border-2 text-left transition-colors ${
-                        canAfford
+                        canBoard
                           ? 'bg-slate-900 hover:bg-amber-950/50 border-slate-600 hover:border-amber-400 text-white cursor-pointer'
                           : 'bg-slate-950 border-slate-800 text-slate-500 cursor-not-allowed'
                       }`}
                     >
                       <div className="min-w-0">
                         <div className="text-xs font-semibold truncate">
-                          {lm.name} {isMission ? '★ Mission' : ''}
+                          {lm.name} {isQuest ? '★ Quest' : isHustle ? '◆ Hustle' : ''}
                         </div>
                         <div className="text-[11px] text-slate-400 truncate">
                           {lm.services.join(' · ')}
                         </div>
                       </div>
                       <span className="font-pixel text-[10px] text-amber-300 shrink-0">
-                        {canAfford ? `RIDE ₱${tripInfo.farePhp}` : 'LOW ₱'}
+                        {alreadyHere
+                          ? 'HERE'
+                          : !proximity.ok
+                          ? 'TOO FAR'
+                          : progress.cash < tripInfo.farePhp
+                          ? 'LOW ₱'
+                          : `RIDE ₱${tripInfo.farePhp}`}
                       </span>
                     </button>
                   );

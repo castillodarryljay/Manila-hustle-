@@ -3,7 +3,6 @@ import {
   ActiveModal,
   CameraMode,
   CharacterCustomization,
-  DialogueChoice,
   EndRunSnapshot,
   GameScreenState,
   HudSnapshot,
@@ -16,17 +15,28 @@ import {
 import {
   academicsToGwa,
   advanceGameTime,
-  applyChoiceEffect,
+  applyTransitRide,
+  attendClassWithQuiz,
   buildEndRunSnapshot,
-  calculateTransitTrip,
+  canAttendClass,
+  clamp,
+  completeActiveSideHustle,
+  completeCurrentQuestStep,
   congestionToLabel,
   createInitialProgress,
   DEFAULT_CUSTOMIZATION,
+  dormSelfStudy,
+  eatKarinderyaMeal,
   evaluateGraduationEligibility,
   getUrgentDeadlineLabel,
+  goOnCampusDate,
   loadProgressFromStorage,
-  performPartTimeJob,
+  payRentAtDorm,
+  payTuitionAtCampus,
   saveProgressToStorage,
+  sleepAtDorm,
+  startSideHustle,
+  unwindAtLuneta,
 } from './game/simulation';
 import {
   DISTRICT_LABELS,
@@ -39,9 +49,10 @@ import {
   TILE_SIZE,
 } from './game/manilaMap';
 import {
-  DYNAMIC_PH_EVENTS,
   getCourseMeta,
-  STORY_MISSIONS,
+  getNextQuizQuestion,
+  STORY_QUESTS,
+  WORLD_BULLETINS,
 } from './game/storyData';
 import {
   createInitialWorld,
@@ -74,11 +85,19 @@ function buildHudSnapshot(
   const veh = player.inVehicleId
     ? world.vehicles.find((v) => v.id === player.inVehicleId) ?? null
     : null;
-  const mission = STORY_MISSIONS[progress.storyIndex];
-  const missionLm = mission ? getLandmarkById(mission.landmarkId) : null;
-  const distPx = missionLm
-    ? Math.hypot(missionLm.interactX - player.x, missionLm.interactY - player.y)
+  const quest = STORY_QUESTS[progress.storyIndex];
+  const questLm = quest ? getLandmarkById(quest.targetLandmarkId) : null;
+  const distPx = questLm
+    ? Math.hypot(questLm.interactX - player.x, questLm.interactY - player.y)
     : 0;
+
+  const hustleDropLm = progress.activeHustle
+    ? getLandmarkById(progress.activeHustle.dropoffLandmarkId)
+    : null;
+  const hustleDistPx = hustleDropLm
+    ? Math.hypot(hustleDropLm.interactX - player.x, hustleDropLm.interactY - player.y)
+    : 0;
+
   const corridor = getCorridorAt(player.x, player.y);
   const congVal = world.congestion[corridor];
   const floodWarning =
@@ -89,10 +108,18 @@ function buildHudSnapshot(
   if (veh) {
     interactPrompt = `Exit ${veh.signboard}`;
   } else if (world.nearbyLandmark) {
-    const isStoryHere = mission && mission.landmarkId === world.nearbyLandmark.id;
-    interactPrompt = isStoryHere
-      ? `Story: ${world.nearbyLandmark.shortName}`
-      : `Enter ${world.nearbyLandmark.shortName}`;
+    const isHustleDropHere =
+      progress.activeHustle &&
+      progress.activeHustle.dropoffLandmarkId === world.nearbyLandmark.id;
+    const isQuestHere = quest && quest.targetLandmarkId === world.nearbyLandmark.id;
+
+    if (isHustleDropHere) {
+      interactPrompt = `Deliver ${progress.activeHustle!.cargoLabel} (+₱${progress.activeHustle!.payPhp})`;
+    } else if (isQuestHere) {
+      interactPrompt = `Quest: ${quest.promptVerb}`;
+    } else {
+      interactPrompt = `Enter ${world.nearbyLandmark.shortName}`;
+    }
   } else if (world.nearbyVehicle) {
     interactPrompt = `Drive ${world.nearbyVehicle.signboard}`;
   }
@@ -117,10 +144,16 @@ function buildHudSnapshot(
     cameraMode,
     radioStation: audioEngine.getStation(),
     muted: audioEngine.isMuted(),
-    missionTitle: mission ? mission.title : 'Graduation Cleared!',
-    missionChapter: mission ? mission.chapterLabel : 'Finale',
-    missionTargetName: missionLm ? missionLm.shortName : 'U-Belt',
+    missionTitle: quest ? quest.title : 'Graduation Cleared!',
+    missionObjective: quest ? quest.objectiveText : 'Diploma earned!',
+    missionChapter: quest ? quest.chapterLabel : 'Finale',
+    missionTargetName: questLm ? questLm.shortName : 'U-Belt',
     missionDistanceM: Math.round(distPx / 4),
+    questStepNumber: Math.min(progress.storyIndex + 1, STORY_QUESTS.length),
+    totalQuestSteps: STORY_QUESTS.length,
+    activeHustleTitle: progress.activeHustle ? progress.activeHustle.title : null,
+    activeHustleTargetName: hustleDropLm ? hustleDropLm.shortName : null,
+    activeHustleDistanceM: Math.round(hustleDistPx / 4),
     interactPrompt,
     congestionLevel: congestionToLabel(congVal),
     floodWarning,
@@ -129,6 +162,23 @@ function buildHudSnapshot(
     tuitionRequired: progress.tuitionRequired,
     urgentDeadline: getUrgentDeadlineLabel(progress),
   };
+}
+
+function spawnCelebrationBurst(world: WorldSimulation, color: string): void {
+  for (let k = 0; k < 14; k++) {
+    spawnParticle(
+      world,
+      world.player.x,
+      world.player.y,
+      (Math.random() - 0.5) * 110,
+      (Math.random() - 0.5) * 110,
+      0.7,
+      3.5,
+      color,
+      14,
+      55 + Math.random() * 35
+    );
+  }
 }
 
 export default function App() {
@@ -174,7 +224,6 @@ export default function App() {
     buildHudSnapshot(worldRef.current, progress, 'chase')
   );
 
-  // Keep refs synced
   progressRef.current = progress;
   screenRef.current = screen;
   modalRef.current = activeModal;
@@ -187,13 +236,11 @@ export default function App() {
     }
     toastTimerRef.current = window.setTimeout(() => {
       setToastMessage(null);
-    }, 4200);
+    }, 5000);
   }, []);
 
-  // Mirror game state to document.body.dataset.state
   useEffect(() => {
-    const mapped =
-      screen === 'customize' ? 'title' : screen;
+    const mapped = screen === 'customize' ? 'title' : screen;
     document.body.dataset.state = mapped;
     audioEngine.setPaused(screen === 'paused' || screen === 'gameover');
   }, [screen]);
@@ -219,11 +266,12 @@ export default function App() {
   }, []);
 
   const commitProgress = useCallback(
-    (next: StudentProgressState, triggerToast = true) => {
+    (next: StudentProgressState, triggerToast = true, forceToast = false) => {
       const prevToast = progressRef.current.lastToast;
       progressRef.current = next;
       setProgress(next);
-      if (triggerToast && next.lastToast && next.lastToast !== prevToast) {
+      setHud(buildHudSnapshot(worldRef.current, next, cameraModeRef.current));
+      if (triggerToast && next.lastToast && (forceToast || next.lastToast !== prevToast)) {
         showToast(next.lastToast);
       }
       if (next.outcome !== 'none') {
@@ -260,7 +308,7 @@ export default function App() {
       clearInputs();
       setHud(buildHudSnapshot(worldRef.current, freshProgress, cameraModeRef.current));
       setScreen('playing');
-      showToast(`Welcome ${freshProgress.profile.name}! Head to U-Belt Campus on España Blvd.`);
+      showToast(freshProgress.lastToast);
       if (document.activeElement instanceof HTMLElement) {
         document.activeElement.blur();
       }
@@ -285,47 +333,126 @@ export default function App() {
     showToast(`Resumed ${savedRun.profile.name}'s run on Day ${savedRun.day}.`);
   }, [clearInputs, savedRun, showToast]);
 
-  const handleInteractLandmark = useCallback((lm: Landmark) => {
-    clearInputs();
-    const cur = progressRef.current;
-    const activeMission = STORY_MISSIONS[cur.storyIndex];
-    if (activeMission && activeMission.landmarkId === lm.id) {
-      setActiveInteraction({ type: 'story', mission: activeMission, landmark: lm });
-      setActiveModal('dialogue');
-    } else {
-      setActiveInteraction({ type: 'landmark', landmark: lm });
-      setActiveModal('dialogue');
-    }
-  }, [clearInputs]);
+  // Direct GTA-style Open-World Quest & Side-Hustle Interaction (ZERO story choice popups!)
+  const handleInteractLandmark = useCallback(
+    (lm: Landmark) => {
+      clearInputs();
+      const cur = progressRef.current;
 
-  const handleTriggerDynamicEvent = useCallback(() => {
+      // 1. Completing an active cross-city Side Hustle delivery directly on arrival!
+      if (cur.activeHustle && cur.activeHustle.dropoffLandmarkId === lm.id) {
+        const next = completeActiveSideHustle(cur, lm.id);
+        audioEngine.playCashChime();
+        spawnCelebrationBurst(worldRef.current, '#22d3ee');
+        saveProgressToStorage(next);
+        setSavedRun(next);
+        commitProgress(next, true, true);
+        return;
+      }
+
+      // 2. Completing the active Progressive Story Quest step!
+      const activeQuest = STORY_QUESTS[cur.storyIndex];
+      if (activeQuest && activeQuest.targetLandmarkId === lm.id) {
+        // Check cash prerequisite first
+        if (activeQuest.requiredCash && cur.cash < activeQuest.requiredCash) {
+          audioEngine.playAlert();
+          showToast(
+            `Need ₱${activeQuest.requiredCash} cash for "${activeQuest.title}". Accept a Side Hustle first!`
+          );
+          setActiveInteraction({ type: 'landmark', landmark: lm });
+          setActiveModal('landmark');
+          return;
+        }
+
+        // On Final Defense, require Tuition paid first (open campus hub so player can pay Registrar!)
+        const isFinalDefense = cur.storyIndex === STORY_QUESTS.length - 1;
+        if (isFinalDefense && cur.tuitionPaid < cur.tuitionRequired) {
+          const left = cur.tuitionRequired - cur.tuitionPaid;
+          audioEngine.playAlert();
+          showToast(
+            `Registrar Hold: Pay remaining ₱${left} Tuition here before your Final Defense!`
+          );
+          setActiveInteraction({ type: 'landmark', landmark: lm });
+          setActiveModal('landmark');
+          return;
+        }
+
+        // Educational Exam / Classroom Quiz step -> open real Course Question!
+        if (activeQuest.actionType === 'study_quiz') {
+          const preferGeneral = activeQuest.id === 'q03_cet_exam';
+          const question = getNextQuizQuestion(
+            cur.profile.course,
+            cur.quizCursor,
+            preferGeneral
+          );
+          audioEngine.playClick();
+          setActiveInteraction({
+            type: 'quiz',
+            landmark: lm,
+            question,
+            mode: 'quest_exam',
+            title: activeQuest.title,
+          });
+          setActiveModal('quiz');
+          return;
+        }
+
+        // Physical Open-World Quest step (wakeup, commute arrival, pickup, deliver, sleep, hangout)
+        // Completes IMMEDIATELY in 3D world with zero interrupting popup!
+        const next = completeCurrentQuestStep(cur, lm.id);
+        audioEngine.playCashChime();
+        spawnCelebrationBurst(worldRef.current, '#facc15');
+        saveProgressToStorage(next);
+        setSavedRun(next);
+        commitProgress(next, true, true);
+        return;
+      }
+
+      // 3. Regular Landmark Service Hub (Classes, Side Hustle Contracts, Meals, Dorm Sleep, Registrar)
+      setActiveInteraction({ type: 'landmark', landmark: lm });
+      setActiveModal('landmark');
+    },
+    [clearInputs, commitProgress, showToast]
+  );
+
+  // Non-blocking Live Manila Radio / Weather Bulletin (replaces old interrupting choice popups!)
+  const handleTriggerWorldBulletin = useCallback(() => {
     if (screenRef.current !== 'playing' || modalRef.current !== 'none') return;
     const cur = progressRef.current;
-    const unseen = DYNAMIC_PH_EVENTS.filter(
-      (ev) => !cur.activeEventIdsSeen.includes(ev.id)
-    );
-    const pool = unseen.length > 0 ? unseen : DYNAMIC_PH_EVENTS;
-    const pick = pool[Math.floor((cur.day + cur.eventsResolved) % pool.length)];
-    if (!pick) return;
-    clearInputs();
-    audioEngine.playAlert();
-    setActiveInteraction({ type: 'event', event: pick });
-    setActiveModal('event');
-  }, [clearInputs]);
+    const bulletin = WORLD_BULLETINS[(cur.day + cur.eventsResolved) % WORLD_BULLETINS.length];
+    if (!bulletin) return;
 
-  // Keep callback refs fresh for the single-mount 60fps loop
+    let next: StudentProgressState = {
+      ...cur,
+      eventsResolved: cur.eventsResolved + 1,
+      lastToast: bulletin.message,
+    };
+    if (bulletin.weatherTrigger) {
+      next.weather = bulletin.weatherTrigger;
+      next.weatherTimerHours = 5;
+    }
+    if (bulletin.cashDelta) {
+      next.cash += bulletin.cashDelta;
+    }
+    if (bulletin.energyDelta) {
+      next.energy = clamp(next.energy + bulletin.energyDelta, 0, 100);
+    }
+    audioEngine.playAlert();
+    commitProgress(next, true, true);
+  }, [commitProgress]);
+
   const callbacksRef = useRef({
     onInteractLandmark: handleInteractLandmark,
-    onTriggerDynamicEvent: handleTriggerDynamicEvent,
+    onTriggerWorldBulletin: handleTriggerWorldBulletin,
     commitProgress,
   });
   callbacksRef.current = {
     onInteractLandmark: handleInteractLandmark,
-    onTriggerDynamicEvent: handleTriggerDynamicEvent,
+    onTriggerWorldBulletin: handleTriggerWorldBulletin,
     commitProgress,
   };
 
-  // Single-mount Three.js 3D WebGL Simulation & Render Loop (GPU rAF + Software-WebGL fenceSync)
+  // Single-mount Three.js 3D WebGL Simulation & Render Loop
   useEffect(() => {
     const mountEl = canvasMountRef.current;
     if (!mountEl) return;
@@ -415,7 +542,7 @@ export default function App() {
             const next = advanceGameTime(progressRef.current, hours);
             callbacksRef.current.commitProgress(next, true);
           },
-          () => callbacksRef.current.onTriggerDynamicEvent()
+          () => callbacksRef.current.onTriggerWorldBulletin()
         );
         needsRender = true;
       }
@@ -528,7 +655,6 @@ export default function App() {
   // Unified Keyboard Input Listener & Window Blur Hygiene
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      // Allow typing normally in character name input
       if (
         document.activeElement &&
         ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)
@@ -539,7 +665,6 @@ export default function App() {
       const curScreen = screenRef.current;
       const curModal = modalRef.current;
 
-      // Title screen Enter / Space start handshake
       if (curScreen === 'title') {
         if (e.code === 'Enter' || e.code === 'Space') {
           e.preventDefault();
@@ -651,10 +776,7 @@ export default function App() {
       keysHeldRef.current.delete(e.code);
     };
 
-    const onBlur = () => {
-      clearInputs();
-    };
-
+    const onBlur = () => clearInputs();
     const onVisibility = () => {
       if (document.hidden) clearInputs();
     };
@@ -671,171 +793,137 @@ export default function App() {
     };
   }, [clearInputs, startFreshRun, toggleCameraMode]);
 
-  // Modal & Gameplay Action Handlers
-  const handleSelectChoice = (choice: DialogueChoice, missionId?: string) => {
-    const cur = progressRef.current;
-    const isEvent = activeInteraction?.type === 'event';
-    let next = applyChoiceEffect(cur, choice.effect, missionId, choice.outcomeText);
-    if (isEvent && activeInteraction.type === 'event') {
-      next = {
-        ...next,
-        eventsResolved: next.eventsResolved + 1,
-        activeEventIdsSeen: [
-          ...next.activeEventIdsSeen,
-          activeInteraction.event.id,
-        ],
-      };
-    }
-    if ((choice.effect.cash ?? 0) > 0) audioEngine.playCashChime();
-    else audioEngine.playClick();
-
+  // Landmark, Side Hustle, and Classroom Quiz Handlers (all cheat-proof via simulation.ts!)
+  const handleStartSideHustle = (job: PartTimeJob, lm: Landmark) => {
+    const next = startSideHustle(progressRef.current, job, lm.id);
+    audioEngine.playClick();
     saveProgressToStorage(next);
     setSavedRun(next);
-    commitProgress(next, false);
-
-    if (next.outcome === 'none') {
-      setActiveInteraction({
-        type: 'result',
-        title: missionId ? 'Milestone Updated' : 'Decision Outcome',
-        message: choice.outcomeText,
-        speakerColor: '#f59e0b',
-      });
-    }
-  };
-
-  const handleWorkJob = (job: PartTimeJob) => {
-    const next = performPartTimeJob(progressRef.current, job);
-    audioEngine.playCashChime();
-    saveProgressToStorage(next);
-    setSavedRun(next);
-    commitProgress(next, false);
-    if (next.outcome === 'none') {
-      setActiveInteraction({
-        type: 'result',
-        title: job.title,
-        message: next.lastToast,
-        speakerColor: '#d97706',
-      });
-    }
+    setActiveModal('none');
+    setActiveInteraction(null);
+    commitProgress(next, true, true);
   };
 
   const handleQuickLandmarkAction = (actionId: string, lm: Landmark) => {
     const cur = progressRef.current;
-    const course = getCourseMeta(cur.profile.course);
-    let next = cur;
-    let msg = '';
 
-    if (actionId === 'dorm_sleep') {
-      next = applyChoiceEffect(cur, { energy: 55, hours: 6 });
-      msg = 'You slept soundly under the Sampaloc electric fan. Energy restored (+55)!';
-    } else if (actionId === 'dorm_study') {
-      next = applyChoiceEffect(cur, { energy: -15, academics: 6, hours: 2 });
-      msg = `Reviewed ${course.shortCode} handouts and problem sets (+6 Academics).`;
-    } else if (actionId === 'dorm_rent') {
-      next = applyChoiceEffect(cur, { payRent: true, social: 5 });
-      msg = 'Paid Aling Nena weekly Sampaloc bedspace rent! Receipt signed.';
-    } else if (actionId === 'campus_lecture') {
-      next = applyChoiceEffect(cur, {
-        energy: -course.studyDrain,
-        academics: 9,
-        social: 3,
-        hours: 3,
+    // Attending Campus Class launches a genuine Course Learning Quiz!
+    if (actionId === 'campus_lecture') {
+      const check = canAttendClass(cur);
+      if (!check.ok) {
+        showToast(check.reason ?? 'Cannot attend class now.');
+        return;
+      }
+      const course = getCourseMeta(cur.profile.course);
+      const question = getNextQuizQuestion(cur.profile.course, cur.quizCursor, false);
+      audioEngine.playClick();
+      setActiveInteraction({
+        type: 'quiz',
+        landmark: lm,
+        question,
+        mode: 'class',
+        title: `${course.shortCode} Lecture & Class Check`,
       });
-      msg = `Attended ${course.shortCode} lecture at ${lm.shortName} (+9 Academics)!`;
+      setActiveModal('quiz');
+      return;
+    }
+
+    let next = cur;
+    if (actionId === 'dorm_sleep') {
+      next = sleepAtDorm(cur, lm.id);
+    } else if (actionId === 'dorm_study') {
+      next = dormSelfStudy(cur, lm.id);
+    } else if (actionId === 'dorm_rent') {
+      next = payRentAtDorm(cur, lm.id);
     } else if (actionId === 'campus_tuition') {
       const rem = Math.max(0, cur.tuitionRequired - cur.tuitionPaid);
-      const amt = Math.min(400, rem);
-      next = applyChoiceEffect(cur, { payTuition: amt });
-      msg = `Paid ₱${amt} toward Registrar tuition clearance!`;
+      next = payTuitionAtCampus(cur, lm.id, Math.min(400, rem));
     } else if (actionId === 'eat_meal') {
-      next = applyChoiceEffect(cur, { cash: -65, energy: 32, hours: 1 });
-      msg = 'Hot siomai rice & gulaman hit the spot (+32 Energy)!';
+      next = eatKarinderyaMeal(cur, lm.id);
     } else if (actionId === 'luneta_unwind') {
-      next = applyChoiceEffect(cur, { energy: 22, social: 8, hours: 1 });
-      msg = 'Manila breeze by the Rizal Monument cleared your head (+22 Energy, +8 Social).';
+      next = unwindAtLuneta(cur, lm.id);
     }
 
     audioEngine.playCashChime();
     saveProgressToStorage(next);
     setSavedRun(next);
-    commitProgress(next, false);
-    if (next.outcome === 'none') {
-      setActiveInteraction({
-        type: 'result',
-        title: lm.name,
-        message: msg,
-        speakerColor: '#0ea5e9',
-      });
-    }
+    setActiveModal('none');
+    setActiveInteraction(null);
+    commitProgress(next, true, true);
   };
 
   const handleRomanceDate = (rc: RomanceCharacter, lm: Landmark) => {
-    const next = applyChoiceEffect(progressRef.current, {
-      cash: -90,
-      energy: 15,
-      social: 10,
-      academics: rc.id === 'maya' ? 5 : 0,
-      romanceId: rc.id,
-      romanceDelta: 16,
-      hours: 2,
-    });
+    const next = goOnCampusDate(progressRef.current, rc, lm.id);
     audioEngine.playCashChime();
     saveProgressToStorage(next);
     setSavedRun(next);
-    commitProgress(next, false);
-    if (next.outcome === 'none') {
-      setActiveInteraction({
-        type: 'result',
-        title: `Date with ${rc.name}`,
-        message: `You spent a memorable afternoon with ${rc.name} at ${lm.name}! Relationship grew to ${next.romance[rc.id]}/100.`,
-        speakerColor: rc.color,
-      });
+    setActiveModal('none');
+    setActiveInteraction(null);
+    commitProgress(next, true, true);
+  };
+
+  const handleSubmitQuizResult = (
+    mode: 'class' | 'quest_exam',
+    lm: Landmark,
+    correct: boolean
+  ) => {
+    const cur = progressRef.current;
+    const next =
+      mode === 'quest_exam'
+        ? completeCurrentQuestStep(cur, lm.id, correct)
+        : attendClassWithQuiz(cur, lm.id, correct);
+
+    if (correct) {
+      audioEngine.playCashChime();
+      spawnCelebrationBurst(worldRef.current, '#facc15');
+    } else {
+      audioEngine.playClick();
     }
+
+    saveProgressToStorage(next);
+    setSavedRun(next);
+    setActiveModal('none');
+    setActiveInteraction(null);
+    commitProgress(next, true, true);
   };
 
   const handleBoardTransit = (route: TransitRoute, dest: Landmark) => {
-    const cur = progressRef.current;
-    const trip = calculateTransitTrip(route, cur.hour, cur.weather);
-    if (cur.cash < trip.farePhp) return;
-
-    // Exit vehicle if driving one
     const world = worldRef.current;
+    const res = applyTransitRide(
+      progressRef.current,
+      route,
+      world.player.x,
+      world.player.y
+    );
+
+    if (!res.boarded) {
+      audioEngine.playAlert();
+      showToast(res.state.lastToast);
+      return;
+    }
+
     if (world.player.inVehicleId) {
       const v = world.vehicles.find((veh) => veh.id === world.player.inVehicleId);
       if (v) v.isPlayerDriven = false;
       world.player.inVehicleId = null;
     }
 
-    // Move player safely to destination landmark entrance
     world.player.x = dest.interactX;
     world.player.y = dest.interactY + 6;
     world.cameraX = world.player.x;
     world.cameraY = world.player.y;
 
-    const next = applyChoiceEffect(
-      cur,
-      { cash: -trip.farePhp, hours: trip.travelMinutes / 60 },
-      undefined,
-      `Arrived at ${dest.shortName} via ${route.mode.toUpperCase()} (-₱${trip.farePhp}, ${trip.travelMinutes}m)`
-    );
+    const next: StudentProgressState = {
+      ...res.state,
+      lastToast: `Arrived at ${dest.shortName} via ${route.mode.toUpperCase()} (-₱${res.farePhp}, ${res.travelMinutes}m)`,
+    };
+
     audioEngine.playHorn(route.mode === 'jeepney');
-    for (let k = 0; k < 8; k++) {
-      spawnParticle(
-        world,
-        world.player.x,
-        world.player.y,
-        (Math.random() - 0.5) * 80,
-        (Math.random() - 0.5) * 80,
-        0.65,
-        3.5,
-        '#facc15',
-        14,
-        45
-      );
-    }
-    commitProgress(next, true);
+    spawnCelebrationBurst(world, '#facc15');
+    saveProgressToStorage(next);
+    setSavedRun(next);
     setActiveModal('none');
-    setHud(buildHudSnapshot(world, next, cameraModeRef.current));
+    commitProgress(next, true, true);
   };
 
   const handleSaveManual = () => {
@@ -843,7 +931,7 @@ export default function App() {
     if (ok) {
       setSavedRun(progressRef.current);
       audioEngine.playCashChime();
-      showToast('Progress saved to this browser!');
+      showToast('Verified progress saved to this browser!');
     }
   };
 
@@ -930,7 +1018,7 @@ export default function App() {
         />
       )}
 
-      {/* NCR Geographic Map & Jeepney/LRT Transit Navigator */}
+      {/* NCR Geographic Map & Proximity-Checked Jeepney/LRT Transit Navigator */}
       {screen === 'playing' && activeModal === 'map' && (
         <TransitMapModal
           progress={progress}
@@ -941,46 +1029,26 @@ export default function App() {
         />
       )}
 
-      {/* Student Survival Portal Dashboard */}
+      {/* Student Survival Portal Dashboard (Read-only Bills & Daily Fair-Play Rules) */}
       {screen === 'playing' && activeModal === 'dashboard' && (
         <StudentDashboard
           progress={progress}
-          onPayTuitionInstallment={(amt) => {
-            const next = applyChoiceEffect(
-              progressRef.current,
-              { payTuition: amt },
-              undefined,
-              `Paid ₱${amt} toward College Tuition Clearance!`
-            );
-            audioEngine.playCashChime();
-            commitProgress(next, true);
-          }}
-          onPayRentEarly={() => {
-            const next = applyChoiceEffect(
-              progressRef.current,
-              { payRent: true, social: 4 },
-              undefined,
-              'Prepaid Sampaloc Bedspace weekly rent!'
-            );
-            audioEngine.playCashChime();
-            commitProgress(next, true);
-          }}
           onSaveGame={handleSaveManual}
           onClose={() => setActiveModal('none')}
         />
       )}
 
-      {/* Story Missions, Landmarks & Dynamic PH Socio-Cultural Events */}
+      {/* Landmark Services & Interactive Classroom Learning Quiz (Zero Story Choice Popups!) */}
       {screen === 'playing' &&
-        (activeModal === 'dialogue' || activeModal === 'event') &&
+        (activeModal === 'landmark' || activeModal === 'quiz') &&
         activeInteraction && (
           <LocationAndEventModal
             interaction={activeInteraction}
             progress={progress}
-            onSelectChoice={handleSelectChoice}
-            onWorkJob={handleWorkJob}
+            onStartSideHustle={handleStartSideHustle}
             onQuickLandmarkAction={handleQuickLandmarkAction}
             onRomanceDate={handleRomanceDate}
+            onSubmitQuizResult={handleSubmitQuizResult}
             onClose={() => {
               setActiveModal('none');
               setActiveInteraction(null);

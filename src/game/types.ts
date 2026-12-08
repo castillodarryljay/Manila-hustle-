@@ -9,8 +9,8 @@ export type ActiveModal =
   | 'none'
   | 'map'
   | 'dashboard'
-  | 'dialogue'
-  | 'event';
+  | 'landmark'
+  | 'quiz';
 
 export type EconomicBackgroundId =
   | 'working_scholar'
@@ -141,7 +141,9 @@ export interface RomanceCharacter {
 export interface PartTimeJob {
   id: string;
   title: string;
-  landmarkId: string;
+  landmarkId: string; // pickup / contract start landmark
+  dropoffLandmarkId: string; // physical destination across Metro Manila!
+  cargoLabel: string;
   payPhp: number;
   energyCost: number;
   hoursCost: number;
@@ -152,59 +154,84 @@ export interface PartTimeJob {
   description: string;
 }
 
-export interface ChoiceEffect {
-  cash?: number;
-  energy?: number;
-  academics?: number; // 0-100 academic mastery (converted to PH GWA 1.00-5.00)
-  social?: number; // 0-100 social standing
-  hours?: number;
-  romanceId?: 'maya' | 'kenji' | 'trixie';
-  romanceDelta?: number;
-  advanceStory?: boolean;
-  payTuition?: number;
-  payRent?: boolean;
-  completeDeadlineId?: string;
-  triggerWeather?: WeatherType;
+export interface ActiveSideHustle {
+  jobId: string;
+  title: string;
+  cargoLabel: string;
+  pickupLandmarkId: string;
+  dropoffLandmarkId: string;
+  payPhp: number;
+  bonusApplied: boolean;
+  remainingEnergyCost: number;
+  hoursCost: number;
+  academicDelta: number;
+  socialDelta: number;
 }
 
-export interface DialogueChoice {
-  id: string;
-  label: string;
-  hint: string;
-  minCash?: number;
-  minEnergy?: number;
-  effect: ChoiceEffect;
-  outcomeText: string;
-}
+export type QuestActionType =
+  | 'wakeup'
+  | 'arrive'
+  | 'study_quiz'
+  | 'pickup'
+  | 'deliver'
+  | 'sleep'
+  | 'hangout';
 
-export interface StoryMission {
+export interface QuestStep {
   id: string;
   chapter: number; // 1 = SHS Grade 12, 2 = Year 1, 3 = Year 2, 4 = Year 3, 5 = Year 4 Graduation
   chapterLabel: string;
   title: string;
-  landmarkId: string;
-  speaker: string;
-  speakerRole: string;
-  speakerColor: string;
-  brief: string;
-  dialogue: string;
-  choices: DialogueChoice[];
+  objectiveText: string;
+  promptVerb: string;
+  targetLandmarkId: string;
+  actionType: QuestActionType;
+  requiredCash?: number;
+  rewardCash?: number;
+  rewardAcademics?: number;
+  rewardSocial?: number;
+  rewardEnergy?: number;
+  hoursCost: number;
+  triggerWeather?: WeatherType;
+  completeDeadlineId?: string;
+  romanceId?: 'maya' | 'kenji' | 'trixie';
+  romanceDelta?: number;
+  completeToast: string;
 }
 
-export interface DynamicPhEvent {
+export interface CourseQuizQuestion {
+  id: string;
+  courseId: CourseId | 'general';
+  subject: string;
+  question: string;
+  options: string[];
+  correctIndex: number;
+  explanation: string;
+}
+
+export interface WorldBulletin {
   id: string;
   title: string;
-  tag: string;
-  speaker: string;
-  speakerColor: string;
+  message: string;
   weatherTrigger?: WeatherType;
-  description: string;
-  choices: DialogueChoice[];
+  cashDelta?: number;
+  energyDelta?: number;
+}
+
+export interface DailyCapsState {
+  day: number;
+  classesAttended: number;
+  hustlesCompleted: number;
+  mealsEaten: number;
+  datesHad: number;
+  dormStudiedToday: boolean;
+  unwoundToday: boolean;
+  sleptToday: boolean;
 }
 
 export interface StudentProgressState {
   profile: CharacterCustomization;
-  day: number; // 1..40 academic journey
+  day: number;
   hour: number; // 0..23.99
   cash: number;
   energy: number; // 0..100
@@ -213,10 +240,15 @@ export interface StudentProgressState {
   tuitionPaid: number;
   tuitionRequired: number;
   rentPaidThroughDay: number;
-  storyIndex: number; // index into STORY_MISSIONS
+  storyIndex: number; // index into STORY_QUESTS
   completedMissions: string[];
   jobsWorked: number;
+  classesCompletedTotal: number;
   eventsResolved: number;
+  weeklyProductiveActions: number;
+  quizCursor: number;
+  dailyCaps: DailyCapsState;
+  activeHustle: ActiveSideHustle | null;
   romance: Record<'maya' | 'kenji' | 'trixie', number>; // 0..100
   weather: WeatherType;
   weatherTimerHours: number;
@@ -307,9 +339,15 @@ export interface HudSnapshot {
   radioStation: RadioStationId;
   muted: boolean;
   missionTitle: string;
+  missionObjective: string;
   missionChapter: string;
   missionTargetName: string;
   missionDistanceM: number;
+  questStepNumber: number;
+  totalQuestSteps: number;
+  activeHustleTitle: string | null;
+  activeHustleTargetName: string | null;
+  activeHustleDistanceM: number;
   interactPrompt: string | null;
   congestionLevel: 'Light' | 'Moderate' | 'Heavy' | 'Gridlock';
   floodWarning: boolean;

@@ -4,10 +4,11 @@ import {
   getCourseMeta,
   PART_TIME_JOBS,
   ROMANCE_CHARACTERS,
-  STORY_MISSIONS,
+  STORY_QUESTS,
 } from '../game/storyData';
 import {
   academicsToGwa,
+  DAILY_LIMITS,
   evaluateGraduationEligibility,
 } from '../game/simulation';
 import { getLandmarkById } from '../game/manilaMap';
@@ -15,16 +16,12 @@ import { StudentProgressState } from '../game/types';
 
 interface StudentDashboardProps {
   progress: StudentProgressState;
-  onPayTuitionInstallment: (amount: number) => void;
-  onPayRentEarly: () => void;
   onSaveGame: () => void;
   onClose: () => void;
 }
 
 export const StudentDashboard: React.FC<StudentDashboardProps> = ({
   progress,
-  onPayTuitionInstallment,
-  onPayRentEarly,
   onSaveGame,
   onClose,
 }) => {
@@ -35,8 +32,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
   const elig = evaluateGraduationEligibility(progress);
   const gwa = academicsToGwa(progress.academics);
   const tuitionLeft = Math.max(0, progress.tuitionRequired - progress.tuitionPaid);
-  const installment = Math.min(400, tuitionLeft);
-  const activeMission = STORY_MISSIONS[progress.storyIndex];
+  const activeQuest = STORY_QUESTS[progress.storyIndex];
 
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-5 bg-black/80">
@@ -76,7 +72,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
         </div>
 
         {/* Interactive segmented tab selector */}
-        <div className="flex items-center gap-1.5 border-b border-slate-800 pb-3">
+        <div className="flex items-center gap-1.5 border-b border-slate-800 pb-3 overflow-x-auto">
           <button
             type="button"
             onClick={() => setActiveTab('overview')}
@@ -86,18 +82,18 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                 : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-white'
             }`}
           >
-            Resources &amp; Deadlines
+            Quests &amp; Rules
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('jobs')}
             className={`px-3.5 py-2 font-pixel text-xs cursor-pointer border-2 whitespace-nowrap ${
               activeTab === 'jobs'
-                ? 'bg-amber-900/70 border-amber-400 text-white'
+                ? 'bg-cyan-900/70 border-cyan-400 text-white'
                 : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-white'
             }`}
           >
-            Part-Time Jobs ({PART_TIME_JOBS.length})
+            Side Hustles ({PART_TIME_JOBS.length})
           </button>
           <button
             type="button"
@@ -108,13 +104,13 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                 : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-white'
             }`}
           >
-            Campus Romance
+            Campus Circle
           </button>
         </div>
 
         {activeTab === 'overview' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            {/* Resource Levels */}
+            {/* Resource Levels & Daily Rules */}
             <div className="lg:col-span-6 space-y-4">
               <div className="grid grid-cols-2 gap-2.5 font-mono-num">
                 <div className="bg-slate-900/90 border border-slate-700 p-3">
@@ -123,7 +119,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                     ₱{Math.round(progress.cash)}
                   </div>
                   <div className="text-[11px] text-slate-400 mt-0.5">
-                    Allowance ₱{bg.weeklyAllowance}/wk
+                    Allowance ₱{bg.weeklyAllowance}/wk*
                   </div>
                 </div>
                 <div className="bg-slate-900/90 border border-slate-700 p-3">
@@ -145,21 +141,22 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                     {Math.round(progress.energy)}/100
                   </div>
                   <div className="text-[11px] text-slate-400 mt-0.5">
-                    Rest at Sampaloc Dorm
+                    Sleep at Dorm (after 6 PM)
                   </div>
                 </div>
                 <div className="bg-slate-900/90 border border-slate-700 p-3">
-                  <div className="text-[10px] font-pixel text-slate-400">SOCIAL STANDING</div>
-                  <div className="text-xl font-bold text-rose-300 mt-1">
-                    {Math.round(progress.social)}/100
+                  <div className="text-[10px] font-pixel text-slate-400">DAILY QUOTAS</div>
+                  <div className="text-xs font-bold text-emerald-300 mt-1">
+                    Class {progress.dailyCaps.classesAttended}/{DAILY_LIMITS.classes} · Hustle{' '}
+                    {progress.dailyCaps.hustlesCompleted}/{DAILY_LIMITS.hustles}
                   </div>
                   <div className="text-[11px] text-slate-400 mt-0.5">
-                    Campus &amp; Org Rep
+                    Meals {progress.dailyCaps.mealsEaten}/{DAILY_LIMITS.meals} · Resets Daily
                   </div>
                 </div>
               </div>
 
-              {/* Graduation Eligibility Status */}
+              {/* Graduation Eligibility Checklist & In-Person Payment Rules (No Remote Menu Payment Cheats!) */}
               <div className="bg-slate-900/90 border-2 border-slate-700 p-4 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="font-pixel text-xs text-amber-300">
@@ -190,7 +187,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                     </span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-300">Story Academic Milestones</span>
+                    <span className="text-slate-300">Progressive Story Quests</span>
                     <span className="font-mono-num font-bold text-sky-300">
                       {elig.missionsCompleted} / {elig.missionsRequired}
                     </span>
@@ -207,53 +204,61 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                   )}
                 </div>
 
-                {/* Quick Tuition & Rent Payment Controls */}
-                <div className="pt-2 border-t border-slate-800 flex flex-wrap gap-2">
-                  {tuitionLeft > 0 && (
-                    <button
-                      type="button"
-                      disabled={progress.cash < installment}
-                      onClick={() => onPayTuitionInstallment(installment)}
-                      className={`pixel-btn font-pixel text-[10px] px-3 py-2 ${
-                        progress.cash >= installment
-                          ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer'
-                          : 'bg-slate-800 text-slate-500 border-slate-700 cursor-not-allowed'
-                      }`}
-                    >
-                      Pay Tuition ₱{installment}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    disabled={progress.cash < bg.weeklyRent}
-                    onClick={onPayRentEarly}
-                    className={`pixel-btn font-pixel text-[10px] px-3 py-2 ${
-                      progress.cash >= bg.weeklyRent
-                        ? 'bg-sky-700 hover:bg-sky-600 text-white border-sky-300 cursor-pointer'
-                        : 'bg-slate-800 text-slate-500 border-slate-700 cursor-not-allowed'
-                    }`}
-                  >
-                    Prepay Rent ₱{bg.weeklyRent}
-                  </button>
+                {/* Clear In-Person Rules Box */}
+                <div className="pt-2.5 border-t border-slate-800 space-y-1 text-[11px] text-slate-300 leading-relaxed">
+                  <div className="font-pixel text-[10px] text-sky-300">
+                    REAL-LIFE STUDENT RULES (NO SHORTCUTS)
+                  </div>
+                  <div>
+                    • <strong className="text-white">Tuition ({tuitionLeft > 0 ? `₱${tuitionLeft} left` : 'Cleared'}):</strong>{' '}
+                    Must be paid in person at U-Belt Campus Registrar.
+                  </div>
+                  <div>
+                    • <strong className="text-white">Rent (₱{bg.weeklyRent}/wk):</strong>{' '}
+                    Must be paid in person to Aling Nena at Sampaloc Dorm.
+                  </div>
+                  <div>
+                    • <strong className="text-white">Transit &amp; Hustles:</strong>{' '}
+                    Walk/drive near a route stop to board transit; physically deliver cargo to earn hustle pay.
+                  </div>
+                  <div>
+                    • <strong className="text-white">*Weekly Allowance:</strong>{' '}
+                    Only sent on Day 7 if you completed classes, quests, or hustles that week.
+                  </div>
                 </div>
               </div>
             </div>
 
-            {/* Looming Deadlines & Active Story Quest */}
+            {/* Active Quests & Looming Deadlines */}
             <div className="lg:col-span-6 space-y-4">
-              {activeMission && (
+              {activeQuest && (
                 <div className="bg-amber-950/30 border-2 border-amber-500/70 p-4">
                   <div className="font-pixel text-[10px] text-amber-300">
-                    ACTIVE STORY · {activeMission.chapterLabel}
+                    QUEST {progress.storyIndex + 1}/{STORY_QUESTS.length} · {activeQuest.chapterLabel}
                   </div>
                   <h3 className="font-semibold text-sm text-white mt-1">
-                    {activeMission.title}
+                    {activeQuest.title}
                   </h3>
                   <p className="text-xs text-slate-300 mt-1 leading-relaxed">
-                    {activeMission.brief}
+                    {activeQuest.objectiveText}
                   </p>
                   <div className="text-xs text-amber-200 mt-2 font-mono-num">
-                    Target: {getLandmarkById(activeMission.landmarkId).name}
+                    Gold Beacon: {getLandmarkById(activeQuest.targetLandmarkId).name}
+                  </div>
+                </div>
+              )}
+
+              {progress.activeHustle && (
+                <div className="bg-cyan-950/35 border-2 border-cyan-500/70 p-4">
+                  <div className="font-pixel text-[10px] text-cyan-300">
+                    ACTIVE SIDE HUSTLE DELIVERY
+                  </div>
+                  <h3 className="font-semibold text-sm text-white mt-1">
+                    {progress.activeHustle.title} (+₱{progress.activeHustle.payPhp})
+                  </h3>
+                  <div className="text-xs text-cyan-200 mt-1 font-mono-num">
+                    Cyan Beacon: Deliver {progress.activeHustle.cargoLabel} →{' '}
+                    {getLandmarkById(progress.activeHustle.dropoffLandmarkId).name}
                   </div>
                 </div>
               )}
@@ -312,7 +317,8 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
         {activeTab === 'jobs' && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {PART_TIME_JOBS.map((job) => {
-              const lm = getLandmarkById(job.landmarkId);
+              const pickupLm = getLandmarkById(job.landmarkId);
+              const dropLm = getLandmarkById(job.dropoffLandmarkId);
               const hasBonus = job.preferredCourse === progress.profile.course;
               const totalPay = job.payPhp + (hasBonus ? job.bonusPhp : 0);
               return (
@@ -327,15 +333,15 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                         +₱{totalPay}
                       </span>
                     </div>
-                    <div className="text-[11px] text-sky-300 mt-0.5">
-                      Location: {lm.name} ({lm.shortName})
+                    <div className="text-[11px] text-cyan-300 mt-0.5 font-mono-num">
+                      Pickup: {pickupLm.shortName} → Dropoff: {dropLm.shortName}
                     </div>
                     <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">
                       {job.description}
                     </p>
                   </div>
                   <div className="text-[11px] font-mono-num text-slate-400 border-t border-slate-800 pt-2">
-                    Cost: -{job.energyCost} Energy · {job.hoursCost} hrs
+                    Cost: -{job.energyCost} Energy · {job.hoursCost} hrs · Max {DAILY_LIMITS.hustles}/day
                     {hasBonus && (
                       <span className="text-emerald-400"> · +₱{job.bonusPhp} {course.shortCode} Bonus</span>
                     )}

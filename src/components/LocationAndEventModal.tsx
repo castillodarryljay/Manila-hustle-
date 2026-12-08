@@ -1,11 +1,9 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
-  DialogueChoice,
-  DynamicPhEvent,
+  CourseQuizQuestion,
   Landmark,
   PartTimeJob,
   RomanceCharacter,
-  StoryMission,
   StudentProgressState,
 } from '../game/types';
 import {
@@ -14,152 +12,154 @@ import {
   PART_TIME_JOBS,
   ROMANCE_CHARACTERS,
 } from '../game/storyData';
+import {
+  canAttendClass,
+  canDormStudy,
+  canEatMeal,
+  canRomanceDate,
+  canSleepAtDorm,
+  canStartSideHustle,
+  canUnwindLuneta,
+  DAILY_LIMITS,
+  SCHOOL_HOURS,
+} from '../game/simulation';
+import { getLandmarkById } from '../game/manilaMap';
 
 export type ActiveInteraction =
-  | { type: 'story'; mission: StoryMission; landmark: Landmark }
-  | { type: 'event'; event: DynamicPhEvent }
   | { type: 'landmark'; landmark: Landmark }
-  | { type: 'result'; title: string; message: string; speakerColor: string };
+  | {
+      type: 'quiz';
+      landmark: Landmark;
+      question: CourseQuizQuestion;
+      mode: 'class' | 'quest_exam';
+      title: string;
+    };
 
 interface LocationAndEventModalProps {
   interaction: ActiveInteraction;
   progress: StudentProgressState;
-  onSelectChoice: (choice: DialogueChoice, missionId?: string) => void;
-  onWorkJob: (job: PartTimeJob) => void;
+  onStartSideHustle: (job: PartTimeJob, landmark: Landmark) => void;
   onQuickLandmarkAction: (actionId: string, landmark: Landmark) => void;
   onRomanceDate: (char: RomanceCharacter, landmark: Landmark) => void;
+  onSubmitQuizResult: (
+    mode: 'class' | 'quest_exam',
+    landmark: Landmark,
+    correct: boolean
+  ) => void;
   onClose: () => void;
 }
 
 export const LocationAndEventModal: React.FC<LocationAndEventModalProps> = ({
   interaction,
   progress,
-  onSelectChoice,
-  onWorkJob,
+  onStartSideHustle,
   onQuickLandmarkAction,
   onRomanceDate,
+  onSubmitQuizResult,
   onClose,
 }) => {
-  if (interaction.type === 'result') {
-    return (
-      <div className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-black/75">
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="pixel-panel-warm w-full max-w-lg p-6 flex flex-col gap-4"
-        >
-          <div className="flex items-center gap-3">
-            <div
-              className="w-4 h-10 shrink-0"
-              style={{ backgroundColor: interaction.speakerColor }}
-            />
-            <h2 className="font-pixel text-base text-amber-300">{interaction.title}</h2>
-          </div>
-          <p className="text-sm text-slate-100 leading-relaxed">{interaction.message}</p>
-          <div className="flex justify-end pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="pixel-btn bg-amber-500 hover:bg-amber-400 text-slate-950 font-pixel text-xs px-5 py-2.5 cursor-pointer"
-            >
-              Continue
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
+  const [selectedOption, setSelectedOption] = useState<number | null>(null);
 
-  if (interaction.type === 'story' || interaction.type === 'event') {
-    const isStory = interaction.type === 'story';
-    const title = isStory ? interaction.mission.title : interaction.event.title;
-    const kicker = isStory
-      ? `${interaction.mission.chapterLabel} · ${interaction.landmark.name}`
-      : `LIVE MANILA EVENT · ${interaction.event.tag}`;
-    const speaker = isStory ? interaction.mission.speaker : interaction.event.speaker;
-    const speakerColor = isStory
-      ? interaction.mission.speakerColor
-      : interaction.event.speakerColor;
-    const body = isStory ? interaction.mission.dialogue : interaction.event.description;
-    const choices = isStory ? interaction.mission.choices : interaction.event.choices;
-    const missionId = isStory ? interaction.mission.id : undefined;
+  // Interactive Classroom / Exam Quiz Card (Genuine Learning — NOT a choose-your-own-adventure popup!)
+  if (interaction.type === 'quiz') {
+    const { question, landmark, mode, title } = interaction;
+    const answered = selectedOption !== null;
+    const isCorrect = selectedOption === question.correctIndex;
 
     return (
       <div className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-5 bg-black/80">
         <div
           role="dialog"
           aria-modal="true"
-          aria-labelledby="dialogue-modal-title"
-          className={`w-full max-w-2xl max-h-[90vh] overflow-y-auto pixel-scroll p-5 sm:p-6 flex flex-col gap-4 ${
-            isStory ? 'pixel-panel-warm' : 'pixel-panel'
-          }`}
+          aria-labelledby="quiz-modal-title"
+          className="pixel-panel-warm w-full max-w-xl max-h-[90vh] overflow-y-auto pixel-scroll p-5 sm:p-6 flex flex-col gap-4"
         >
           <div className="flex items-start justify-between gap-3 border-b border-slate-700 pb-3">
-            <div className="flex items-center gap-3">
-              {/* 8-bit Pixel Speaker Avatar */}
-              <div
-                className="w-12 h-12 border-2 border-white/60 flex items-center justify-center font-pixel text-lg text-white shrink-0"
-                style={{ backgroundColor: speakerColor }}
-              >
-                {speaker[0]}
+            <div>
+              <div className="font-pixel text-[10px] text-amber-300">
+                {question.subject.toUpperCase()} · {landmark.shortName.toUpperCase()}
               </div>
-              <div>
-                <div className="font-pixel text-[10px] text-amber-300">{kicker}</div>
-                <h2 id="dialogue-modal-title" className="font-pixel text-sm sm:text-base text-white mt-0.5">
-                  {title}
-                </h2>
-                <div className="text-xs text-slate-300">{speaker}</div>
-              </div>
+              <h2 id="quiz-modal-title" className="font-pixel text-sm sm:text-base text-white mt-0.5">
+                {title}
+              </h2>
             </div>
-
-            {isStory && (
+            {!answered && mode === 'class' && (
               <button
                 type="button"
                 onClick={onClose}
                 className="pixel-btn bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-600 font-pixel text-[10px] px-2.5 py-1.5 cursor-pointer"
               >
-                Later
+                Back
               </button>
             )}
           </div>
 
-          <p className="text-sm sm:text-base text-slate-100 leading-relaxed bg-slate-950/70 border border-slate-700 p-4">
-            {body}
+          <p className="text-sm sm:text-base text-slate-100 leading-relaxed bg-slate-950/80 border border-slate-700 p-4">
+            {question.question}
           </p>
 
-          <div className="flex flex-col gap-2.5">
-            {choices.map((ch) => {
-              const lackingCash = ch.minCash !== undefined && progress.cash < ch.minCash;
-              const lackingEnergy =
-                ch.minEnergy !== undefined && progress.energy < ch.minEnergy;
-              const disabled = lackingCash || lackingEnergy;
+          <div className="flex flex-col gap-2">
+            {question.options.map((opt, idx) => {
+              let btnStyle =
+                'bg-slate-900 hover:bg-amber-950/50 border-slate-600 hover:border-amber-400 text-white cursor-pointer';
+              if (answered) {
+                if (idx === question.correctIndex) {
+                  btnStyle = 'bg-emerald-950/80 border-emerald-400 text-emerald-100';
+                } else if (idx === selectedOption) {
+                  btnStyle = 'bg-red-950/80 border-red-400 text-red-100';
+                } else {
+                  btnStyle = 'bg-slate-950 border-slate-800 text-slate-500';
+                }
+              }
+
               return (
                 <button
-                  key={ch.id}
+                  key={opt}
                   type="button"
-                  disabled={disabled}
-                  onClick={() => onSelectChoice(ch, missionId)}
-                  className={`text-left p-3.5 border-2 transition-colors ${
-                    disabled
-                      ? 'bg-slate-950 border-slate-800 text-slate-500 cursor-not-allowed'
-                      : 'bg-slate-900 hover:bg-amber-950/50 border-slate-600 hover:border-amber-400 text-white cursor-pointer'
-                  }`}
+                  disabled={answered}
+                  onClick={() => setSelectedOption(idx)}
+                  className={`text-left p-3.5 border-2 transition-colors ${btnStyle}`}
                 >
-                  <div className="font-semibold text-sm">{ch.label}</div>
-                  <div className="text-xs font-mono-num text-amber-300/90 mt-1">
-                    {ch.hint}
-                    {lackingCash && ` (Need ₱${ch.minCash})`}
-                  </div>
+                  <span className="font-mono-num text-xs text-amber-300 mr-2">
+                    {String.fromCharCode(65 + idx)}.
+                  </span>
+                  <span className="text-sm font-medium">{opt}</span>
                 </button>
               );
             })}
           </div>
+
+          {answered && (
+            <div className="bg-slate-950/90 border-2 border-slate-700 p-3.5 flex flex-col gap-3">
+              <div
+                className={`font-pixel text-xs ${
+                  isCorrect ? 'text-emerald-400' : 'text-amber-300'
+                }`}
+              >
+                {isCorrect
+                  ? 'CORRECT! Full Academic Mastery Earned'
+                  : 'GOOD EFFORT! Review This Takeaway:'}
+              </div>
+              <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
+                {question.explanation}
+              </p>
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => onSubmitQuizResult(mode, landmark, isCorrect)}
+                  className="pixel-btn bg-amber-500 hover:bg-amber-400 text-slate-950 font-pixel text-xs px-5 py-2.5 cursor-pointer"
+                >
+                  Complete &amp; Exit Class
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     );
   }
 
-  // Landmark Hub Menu (Home Dorm, Campus, Jobs, Karinderya, Romance Spots)
+  // Landmark Hub Menu (Strict Anti-Cheat Caps + Physical Cross-City Side Hustles)
   const { landmark } = interaction;
   const bg = getBackgroundMeta(progress.profile.background);
   const course = getCourseMeta(progress.profile.course);
@@ -168,6 +168,14 @@ export const LocationAndEventModal: React.FC<LocationAndEventModalProps> = ({
     (rc) => rc.favoriteSpotId === landmark.id
   );
   const tuitionLeft = Math.max(0, progress.tuitionRequired - progress.tuitionPaid);
+
+  const sleepCheck = canSleepAtDorm(progress);
+  const dormStudyCheck = canDormStudy(progress);
+  const classCheck = canAttendClass(progress);
+  const mealCheck = canEatMeal(progress);
+  const unwindCheck = canUnwindLuneta(progress);
+  const dateCheck = canRomanceDate(progress);
+  const jobCheck = matchingJob ? canStartSideHustle(progress, matchingJob) : null;
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-5 bg-black/80">
@@ -180,7 +188,7 @@ export const LocationAndEventModal: React.FC<LocationAndEventModalProps> = ({
         <div className="flex items-start justify-between gap-3 border-b border-slate-700 pb-3">
           <div>
             <div className="font-pixel text-[10px] text-amber-300">
-              {landmark.shortName.toUpperCase()}
+              {landmark.shortName.toUpperCase()} · DAY {progress.day}
             </div>
             <h2 id="landmark-modal-title" className="font-pixel text-base sm:text-lg text-white mt-0.5">
               {landmark.name}
@@ -192,10 +200,23 @@ export const LocationAndEventModal: React.FC<LocationAndEventModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="pixel-btn bg-slate-800 hover:bg-slate-700 text-white border-slate-500 font-pixel text-xs px-3 py-1.5 cursor-pointer"
+            className="pixel-btn bg-slate-800 hover:bg-slate-700 text-white border-slate-500 font-pixel text-xs px-3 py-1.5 cursor-pointer shrink-0"
           >
             Leave
           </button>
+        </div>
+
+        {/* Clear Daily Quota Strip */}
+        <div className="grid grid-cols-3 gap-2 text-[10px] font-mono-num bg-slate-950/80 border border-slate-800 px-3 py-2 text-slate-300">
+          <div>
+            Classes: <span className="text-sky-300 font-bold">{progress.dailyCaps.classesAttended}/{DAILY_LIMITS.classes}</span>
+          </div>
+          <div>
+            Hustles: <span className="text-amber-300 font-bold">{progress.dailyCaps.hustlesCompleted}/{DAILY_LIMITS.hustles}</span>
+          </div>
+          <div>
+            Meals: <span className="text-emerald-300 font-bold">{progress.dailyCaps.mealsEaten}/{DAILY_LIMITS.meals}</span>
+          </div>
         </div>
 
         <div className="flex flex-col gap-2.5">
@@ -204,67 +225,83 @@ export const LocationAndEventModal: React.FC<LocationAndEventModalProps> = ({
             <>
               <button
                 type="button"
+                disabled={!sleepCheck.ok}
                 onClick={() => onQuickLandmarkAction('dorm_sleep', landmark)}
-                className="text-left p-3.5 border-2 bg-slate-900 hover:bg-emerald-950/50 border-slate-600 hover:border-emerald-400 text-white cursor-pointer"
+                className="text-left p-3.5 border-2 bg-slate-900 hover:bg-emerald-950/50 border-slate-600 hover:border-emerald-400 text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                <div className="font-semibold text-sm">Sleep on Bedspace Bunk</div>
+                <div className="font-semibold text-sm">Sleep Until Tomorrow Morning (6:30 AM)</div>
                 <div className="text-xs font-mono-num text-emerald-300 mt-0.5">
-                  +55 Energy · Advances 6 hours
+                  {sleepCheck.ok
+                    ? '+68 Energy · Starts Next Day & Resets Daily Caps'
+                    : sleepCheck.reason}
                 </div>
               </button>
+
               <button
                 type="button"
-                disabled={progress.energy < 18}
+                disabled={!dormStudyCheck.ok}
                 onClick={() => onQuickLandmarkAction('dorm_study', landmark)}
-                className="text-left p-3.5 border-2 bg-slate-900 hover:bg-sky-950/50 border-slate-600 hover:border-sky-400 text-white cursor-pointer disabled:opacity-50"
+                className="text-left p-3.5 border-2 bg-slate-900 hover:bg-sky-950/50 border-slate-600 hover:border-sky-400 text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <div className="font-semibold text-sm">Review {course.shortCode} Notes at Desk</div>
                 <div className="text-xs font-mono-num text-sky-300 mt-0.5">
-                  +6 Academics · -15 Energy · 2 hours
+                  {dormStudyCheck.ok
+                    ? '+5 Academics · -15 Energy · 2 hrs (Max 1/day)'
+                    : dormStudyCheck.reason}
                 </div>
               </button>
+
               <button
                 type="button"
                 disabled={progress.cash < bg.weeklyRent}
                 onClick={() => onQuickLandmarkAction('dorm_rent', landmark)}
-                className="text-left p-3.5 border-2 bg-slate-900 hover:bg-amber-950/50 border-slate-600 hover:border-amber-400 text-white cursor-pointer disabled:opacity-50"
+                className="text-left p-3.5 border-2 bg-slate-900 hover:bg-amber-950/50 border-slate-600 hover:border-amber-400 text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                <div className="font-semibold text-sm">Pay Aling Nena Weekly Rent (₱{bg.weeklyRent})</div>
+                <div className="font-semibold text-sm">
+                  Pay Aling Nena Weekly Rent In Person (₱{bg.weeklyRent})
+                </div>
                 <div className="text-xs font-mono-num text-amber-300 mt-0.5">
-                  Extends bedspace clearance by 7 days · +5 Social
+                  {progress.cash >= bg.weeklyRent
+                    ? 'Extends bedspace clearance by 7 days · +4 Social'
+                    : `Need ₱${bg.weeklyRent} cash`}
                 </div>
               </button>
             </>
           )}
 
-          {/* Campus Actions */}
+          {/* Campus Actions (Interactive Learning Quiz + In-Person Registrar Tuition!) */}
           {(landmark.id === 'ubelt_campus' ||
             landmark.id === 'up_katipunan' ||
             landmark.id === 'pgh_taft') && (
             <>
               <button
                 type="button"
-                disabled={progress.energy < 20}
+                disabled={!classCheck.ok}
                 onClick={() => onQuickLandmarkAction('campus_lecture', landmark)}
-                className="text-left p-3.5 border-2 bg-slate-900 hover:bg-sky-950/50 border-slate-600 hover:border-sky-400 text-white cursor-pointer disabled:opacity-50"
+                className="text-left p-3.5 border-2 bg-slate-900 hover:bg-sky-950/50 border-slate-600 hover:border-sky-400 text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                <div className="font-semibold text-sm">Attend {course.shortCode} Lecture &amp; Lab</div>
+                <div className="font-semibold text-sm">
+                  Attend {course.shortCode} Class &amp; Learning Quiz
+                </div>
                 <div className="text-xs font-mono-num text-sky-300 mt-0.5">
-                  +9 Academics · -{course.studyDrain} Energy · +3 Social · 3 hours
+                  {classCheck.ok
+                    ? `+5 to +11 Academics · -${course.studyDrain} Energy · 2.5 hrs (${SCHOOL_HOURS.open} AM–8 PM)`
+                    : classCheck.reason}
                 </div>
               </button>
+
               {tuitionLeft > 0 && (
                 <button
                   type="button"
                   disabled={progress.cash < Math.min(400, tuitionLeft)}
                   onClick={() => onQuickLandmarkAction('campus_tuition', landmark)}
-                  className="text-left p-3.5 border-2 bg-slate-900 hover:bg-amber-950/50 border-slate-600 hover:border-amber-400 text-white cursor-pointer disabled:opacity-50"
+                  className="text-left p-3.5 border-2 bg-slate-900 hover:bg-amber-950/50 border-slate-600 hover:border-amber-400 text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <div className="font-semibold text-sm">
-                    Pay Registrar Tuition Installment (₱{Math.min(400, tuitionLeft)})
+                    Pay Registrar Tuition In Person (₱{Math.min(400, tuitionLeft)})
                   </div>
                   <div className="text-xs font-mono-num text-amber-300 mt-0.5">
-                    Remaining balance: ₱{tuitionLeft}
+                    Remaining balance: ₱{tuitionLeft} · Paid ₱{progress.tuitionPaid}/₱{progress.tuitionRequired}
                   </div>
                 </button>
               )}
@@ -279,30 +316,34 @@ export const LocationAndEventModal: React.FC<LocationAndEventModalProps> = ({
             landmark.id === 'intramuros_cafe') && (
             <button
               type="button"
-              disabled={progress.cash < 65}
+              disabled={!mealCheck.ok}
               onClick={() => onQuickLandmarkAction('eat_meal', landmark)}
-              className="text-left p-3.5 border-2 bg-slate-900 hover:bg-emerald-950/50 border-slate-600 hover:border-emerald-400 text-white cursor-pointer disabled:opacity-50"
+              className="text-left p-3.5 border-2 bg-slate-900 hover:bg-emerald-950/50 border-slate-600 hover:border-emerald-400 text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <div className="font-semibold text-sm">
                 Eat Siomai Rice / Street Meal (₱65)
               </div>
               <div className="text-xs font-mono-num text-emerald-300 mt-0.5">
-                -₱65 · +32 Energy · 1 hour
+                {mealCheck.ok
+                  ? `-₱65 · +32 Energy · 45 mins (${progress.dailyCaps.mealsEaten}/${DAILY_LIMITS.meals} today)`
+                  : mealCheck.reason}
               </div>
             </button>
           )}
 
-          {/* Part-Time Job at this Landmark */}
-          {matchingJob && (
+          {/* Real Physical Cross-City Side Hustle Contract */}
+          {matchingJob && jobCheck && (
             <button
               type="button"
-              disabled={progress.energy < matchingJob.energyCost + 5}
-              onClick={() => onWorkJob(matchingJob)}
-              className="text-left p-3.5 border-2 bg-amber-950/40 hover:bg-amber-900/50 border-amber-500/80 text-white cursor-pointer disabled:opacity-50"
+              disabled={!jobCheck.ok}
+              onClick={() => onStartSideHustle(matchingJob, landmark)}
+              className="text-left p-3.5 border-2 bg-cyan-950/40 hover:bg-cyan-900/50 border-cyan-500/80 text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <div className="flex items-baseline justify-between gap-2">
-                <span className="font-semibold text-sm">Work: {matchingJob.title}</span>
-                <span className="font-mono-num text-sm font-bold text-amber-300">
+                <span className="font-semibold text-sm">
+                  Accept Hustle: {matchingJob.title}
+                </span>
+                <span className="font-mono-num text-sm font-bold text-amber-300 shrink-0">
                   +₱
                   {matchingJob.payPhp +
                     (matchingJob.preferredCourse === progress.profile.course
@@ -310,42 +351,49 @@ export const LocationAndEventModal: React.FC<LocationAndEventModalProps> = ({
                       : 0)}
                 </span>
               </div>
-              <div className="text-xs font-mono-num text-slate-300 mt-0.5">
-                -{matchingJob.energyCost} Energy · {matchingJob.hoursCost} hours
-                {matchingJob.preferredCourse === progress.profile.course
-                  ? ` · Includes ${course.shortCode} Bonus!`
-                  : ''}
+              <div className="text-xs text-cyan-200 mt-0.5">
+                Deliver “{matchingJob.cargoLabel}” → {getLandmarkById(matchingJob.dropoffLandmarkId).name}
+              </div>
+              <div className="text-xs font-mono-num text-slate-300 mt-1">
+                {jobCheck.ok
+                  ? `-${matchingJob.energyCost} Energy · ${matchingJob.hoursCost} hrs · Follow CYAN beacon to get paid`
+                  : jobCheck.reason}
               </div>
             </button>
           )}
 
-          {/* Campus Romance Date at this Landmark */}
+          {/* Campus Romance Date (Capped 1/day) */}
           {matchingRomance && (
             <button
               type="button"
-              disabled={progress.cash < 90}
+              disabled={!dateCheck.ok}
               onClick={() => onRomanceDate(matchingRomance, landmark)}
-              className="text-left p-3.5 border-2 bg-rose-950/40 hover:bg-rose-900/50 border-rose-500/80 text-white cursor-pointer disabled:opacity-50"
+              className="text-left p-3.5 border-2 bg-rose-950/40 hover:bg-rose-900/50 border-rose-500/80 text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <div className="font-semibold text-sm">
-                Campus Date with {matchingRomance.name} (₱90)
+                Campus Hangout with {matchingRomance.name} (₱90)
               </div>
               <div className="text-xs font-mono-num text-rose-200 mt-0.5">
-                +16 Romance · +10 Social · +15 Energy · {matchingRomance.perkLabel}
+                {dateCheck.ok
+                  ? `+16 Romance · +10 Social · +15 Energy · ${matchingRomance.perkLabel}`
+                  : dateCheck.reason}
               </div>
             </button>
           )}
 
-          {/* Luneta Park Unwind */}
+          {/* Luneta Park Unwind (Capped 1/day) */}
           {landmark.id === 'luneta_park' && (
             <button
               type="button"
+              disabled={!unwindCheck.ok}
               onClick={() => onQuickLandmarkAction('luneta_unwind', landmark)}
-              className="text-left p-3.5 border-2 bg-slate-900 hover:bg-emerald-950/50 border-slate-600 hover:border-emerald-400 text-white cursor-pointer"
+              className="text-left p-3.5 border-2 bg-slate-900 hover:bg-emerald-950/50 border-slate-600 hover:border-emerald-400 text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <div className="font-semibold text-sm">Evening Stroll by Rizal Monument (Free)</div>
               <div className="text-xs font-mono-num text-emerald-300 mt-0.5">
-                +22 Energy · +8 Social · 1 hour
+                {unwindCheck.ok
+                  ? '+18 Energy · +6 Social · 1 hour (Max 1/day)'
+                  : unwindCheck.reason}
               </div>
             </button>
           )}

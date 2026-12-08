@@ -22,7 +22,7 @@ import {
   getLandmarkById,
   getTileAt,
 } from './manilaMap';
-import { STORY_MISSIONS } from './storyData';
+import { STORY_QUESTS } from './storyData';
 import { createManilaTexturePack, ManilaTexturePack } from './textures3d';
 import {
   CameraMode,
@@ -99,6 +99,9 @@ export class Manila3DScene {
   private readonly beaconGroup: THREE.Group;
   private readonly beaconRing: THREE.Mesh;
   private readonly beaconBeam: THREE.Mesh;
+  private readonly hustleBeaconGroup: THREE.Group;
+  private readonly hustleBeaconRing: THREE.Mesh;
+  private readonly hustleBeaconBeam: THREE.Mesh;
   private readonly streetlampBulbMat: THREE.MeshStandardMaterial;
   private readonly windowGlowMat: THREE.MeshStandardMaterial;
 
@@ -237,11 +240,18 @@ export class Manila3DScene {
     this.lrtTrainGroup = this.buildLrtTrain();
     this.scene.add(this.lrtTrainGroup);
 
-    const beacon = this.buildMissionBeacon();
+    const beacon = this.buildMissionBeacon('#facc15', '#fde047');
     this.beaconGroup = beacon.group;
     this.beaconRing = beacon.ring;
     this.beaconBeam = beacon.beam;
     this.scene.add(this.beaconGroup);
+
+    const hustleBeacon = this.buildMissionBeacon('#22d3ee', '#38bdf8');
+    this.hustleBeaconGroup = hustleBeacon.group;
+    this.hustleBeaconRing = hustleBeacon.ring;
+    this.hustleBeaconBeam = hustleBeacon.beam;
+    this.hustleBeaconGroup.visible = false;
+    this.scene.add(this.hustleBeaconGroup);
 
     this.studentRig = this.buildStudentRig();
     this.scene.add(this.studentRig.root);
@@ -1071,11 +1081,14 @@ export class Manila3DScene {
     this.scene.add(bulbs);
   }
 
-  private buildMissionBeacon(): { group: THREE.Group; ring: THREE.Mesh; beam: THREE.Mesh } {
+  private buildMissionBeacon(
+    ringColor: string,
+    beamColor: string
+  ): { group: THREE.Group; ring: THREE.Mesh; beam: THREE.Mesh } {
     const group = new THREE.Group();
     const ring = new THREE.Mesh(
       new THREE.TorusGeometry(1.45, 0.18, 8, 24),
-      new THREE.MeshBasicMaterial({ color: '#facc15' })
+      new THREE.MeshBasicMaterial({ color: ringColor })
     );
     ring.rotation.x = Math.PI / 2;
     ring.position.y = 0.25;
@@ -1084,7 +1097,7 @@ export class Manila3DScene {
     const beam = new THREE.Mesh(
       new THREE.CylinderGeometry(0.55, 1.25, 22, 12, 1, true),
       new THREE.MeshBasicMaterial({
-        color: '#fde047',
+        color: beamColor,
         transparent: true,
         opacity: 0.22,
         side: THREE.DoubleSide,
@@ -1537,10 +1550,10 @@ export class Manila3DScene {
       world.lrtTrain.y * WORLD_SCALE
     );
 
-    // Sync Mission Beacon at active story landmark
-    const mission = STORY_MISSIONS[progress.storyIndex];
-    if (mission) {
-      const lm = getLandmarkById(mission.landmarkId);
+    // Sync Golden Quest Beacon at active progressive quest target
+    const quest = STORY_QUESTS[progress.storyIndex];
+    if (quest) {
+      const lm = getLandmarkById(quest.targetLandmarkId);
       this.beaconGroup.visible = true;
       this.beaconGroup.position.set(lm.interactX * WORLD_SCALE, 0, lm.interactY * WORLD_SCALE);
       const pulse = 1 + Math.sin(this.elapsed * 4.5) * 0.16;
@@ -1549,6 +1562,23 @@ export class Manila3DScene {
       this.beaconBeam.rotation.y = this.elapsed * 0.8;
     } else {
       this.beaconGroup.visible = false;
+    }
+
+    // Sync Cyan Side-Hustle Delivery Beacon when a physical hustle contract is active
+    if (progress.activeHustle) {
+      const dropLm = getLandmarkById(progress.activeHustle.dropoffLandmarkId);
+      this.hustleBeaconGroup.visible = true;
+      this.hustleBeaconGroup.position.set(
+        dropLm.interactX * WORLD_SCALE,
+        0,
+        dropLm.interactY * WORLD_SCALE
+      );
+      const hPulse = 1 + Math.sin(this.elapsed * 5.2 + 1.1) * 0.18;
+      this.hustleBeaconRing.scale.set(hPulse, hPulse, 1);
+      this.hustleBeaconRing.rotation.z = -this.elapsed * 1.6;
+      this.hustleBeaconBeam.rotation.y = -this.elapsed * 0.9;
+    } else {
+      this.hustleBeaconGroup.visible = false;
     }
 
     // Sync All Vehicles (Create 3D rig lazily for every entity)

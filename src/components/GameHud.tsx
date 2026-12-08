@@ -140,12 +140,19 @@ export const GameHud: React.FC<GameHudProps> = ({
             </div>
           </div>
 
-          {/* Active Objective one-liner */}
-          <div className="mt-1.5 sm:mt-2 pt-1 sm:pt-1.5 border-t border-slate-700/90 text-[10px] sm:text-[11px] leading-tight">
-            <div className="text-amber-300 font-pixel truncate">
-              {hud.missionTargetName} · {Math.round(hud.missionDistanceM)}m
+          {/* Active Progressive Quest & Optional Active Side-Hustle */}
+          <div className="mt-1.5 sm:mt-2 pt-1 sm:pt-1.5 border-t border-slate-700/90 text-[10px] sm:text-[11px] leading-tight space-y-1">
+            <div>
+              <div className="text-amber-300 font-pixel truncate">
+                Q{hud.questStepNumber}/{hud.totalQuestSteps} · {hud.missionTargetName} · {Math.round(hud.missionDistanceM)}m
+              </div>
+              <div className="text-slate-200 truncate mt-0.5">{hud.missionTitle}</div>
             </div>
-            <div className="text-slate-300 truncate mt-0.5">{hud.missionTitle}</div>
+            {hud.activeHustleTargetName && (
+              <div className="pt-1 border-t border-slate-800 text-cyan-300 font-pixel truncate">
+                HUSTLE · {hud.activeHustleTargetName} · {Math.round(hud.activeHustleDistanceM)}m
+              </div>
+            )}
           </div>
         </div>
 
@@ -291,9 +298,9 @@ export const GameHud: React.FC<GameHudProps> = ({
       </div>
 
       {/* BOTTOM ROW: Street/Prompt + Touch Controls + Live NCR Minimap */}
-      <div className="flex items-end justify-between gap-2">
+      <div className="flex items-end justify-between gap-1.5 sm:gap-2 w-full min-w-0">
         {/* Bottom-Left: Street Location, Prompt & Mobile D-pad */}
-        <div className="flex flex-col items-start gap-2 pointer-events-auto">
+        <div className="flex flex-col items-start gap-2 pointer-events-auto min-w-0">
           {hud.interactPrompt && (
             <button
               type="button"
@@ -302,7 +309,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                 e.currentTarget.blur();
                 onVirtualInteract();
               }}
-              className="pixel-btn bg-amber-500 hover:bg-amber-400 text-slate-950 font-pixel text-xs px-3.5 py-2 cursor-pointer whitespace-nowrap"
+              className="pixel-btn bg-amber-500 hover:bg-amber-400 text-slate-950 font-pixel text-[10px] sm:text-xs px-2.5 py-1.5 sm:px-3.5 sm:py-2 cursor-pointer max-w-[215px] sm:max-w-none truncate"
             >
               [E] {hud.interactPrompt}
             </button>
@@ -369,7 +376,7 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
 
         {/* Bottom-Right: Mobile Action Buttons + Live NCR Minimap */}
-        <div className="flex flex-col items-end gap-2 pointer-events-auto">
+        <div className="flex flex-col items-end gap-2 pointer-events-auto shrink-0">
           {showTouchPad && (
             <div className="flex items-center gap-1.5 touch-none">
               <button

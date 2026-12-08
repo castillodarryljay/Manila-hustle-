@@ -17,7 +17,7 @@ import {
   WORLD_WIDTH,
   getLandmarkById,
 } from './manilaMap';
-import { STORY_MISSIONS } from './storyData';
+import { STORY_QUESTS } from './storyData';
 import { StudentProgressState } from './types';
 import { WorldSimulation } from './worldEngine';
 
@@ -109,11 +109,17 @@ export class MinimapRenderer {
       ctx.fillRect(v.x * sx - 1, v.y * sy - 1, 2, 2);
     }
 
-    const mission = STORY_MISSIONS[progress.storyIndex];
-    if (mission) {
-      const lm = getLandmarkById(mission.landmarkId);
+    const quest = STORY_QUESTS[progress.storyIndex];
+    if (quest) {
+      const lm = getLandmarkById(quest.targetLandmarkId);
       ctx.fillStyle = '#facc15';
       ctx.fillRect(lm.interactX * sx - 3, lm.interactY * sy - 3, 6, 6);
+    }
+
+    if (progress.activeHustle) {
+      const dropLm = getLandmarkById(progress.activeHustle.dropoffLandmarkId);
+      ctx.fillStyle = '#22d3ee';
+      ctx.fillRect(dropLm.interactX * sx - 3, dropLm.interactY * sy - 3, 6, 6);
     }
 
     ctx.fillStyle = '#ffffff';

@@ -3,15 +3,29 @@ import assert from 'node:assert/strict';
 import {
   academicsToGwa,
   advanceGameTime,
-  applyChoiceEffect,
+  applyTransitRide,
+  attendClassWithQuiz,
   calculateTransitTrip,
+  canAttendClass,
+  canBoardTransitFromPosition,
+  canSleepAtDorm,
+  canStartSideHustle,
+  completeActiveSideHustle,
+  completeCurrentQuestStep,
   computeMetroCongestion,
   createInitialProgress,
+  DAILY_LIMITS,
   evaluateGraduationEligibility,
-  performPartTimeJob,
+  parseVerifiedSave,
+  payRentAtDorm,
+  payTuitionAtCampus,
+  serializeVerifiedSave,
+  sleepAtDorm,
+  startSideHustle,
 } from './simulation';
-import { PART_TIME_JOBS, STORY_MISSIONS } from './storyData';
+import { PART_TIME_JOBS, STORY_QUESTS } from './storyData';
 import {
+  getLandmarkById,
   isWorldPointSolid,
   PLAYER_SPAWN,
   TRANSIT_ROUTES,
@@ -70,8 +84,29 @@ test('LRT-1 transit avoids heavy street congestion compared to EDSA jeepney', ()
   assert.equal(lrtTrip.farePhp, 20);
 });
 
-test('part-time job grants course bonus and updates cash, energy, and jobsWorked', () => {
-  const start = createInitialProgress({
+test('ANTI-CHEAT: transit boarding requires physical proximity to a route stop (no global teleport)', () => {
+  const start = createInitialProgress();
+  const lrt = TRANSIT_ROUTES.find((r) => r.mode === 'lrt1')!;
+  const espanaJeep = TRANSIT_ROUTES.find((r) => r.id === 'jeep_espana_taft')!;
+
+  // Standing outside Sampaloc Dorm: near España Jeepney, far from LRT-1!
+  const nearEspana = canBoardTransitFromPosition(espanaJeep, PLAYER_SPAWN.x, PLAYER_SPAWN.y);
+  const farLrt = canBoardTransitFromPosition(lrt, PLAYER_SPAWN.x, PLAYER_SPAWN.y);
+
+  assert.equal(nearEspana.ok, true);
+  assert.equal(farLrt.ok, false);
+
+  const blockedRide = applyTransitRide(start, lrt, PLAYER_SPAWN.x, PLAYER_SPAWN.y);
+  assert.equal(blockedRide.boarded, false);
+  assert.equal(blockedRide.state.cash, start.cash);
+
+  const validRide = applyTransitRide(start, espanaJeep, PLAYER_SPAWN.x, PLAYER_SPAWN.y);
+  assert.equal(validRide.boarded, true);
+  assert.ok(validRide.state.cash < start.cash);
+});
+
+test('ANTI-CHEAT: side hustles require physical cross-city delivery and cap at 2 shifts/day', () => {
+  let state = createInitialProgress({
     name: 'Miguel',
     skinTone: '#d9a072',
     hairColor: '#1f1b18',
@@ -80,62 +115,177 @@ test('part-time job grants course bonus and updates cash, energy, and jobsWorked
     course: 'bs_cs',
   });
   const rectoJob = PART_TIME_JOBS.find((j) => j.id === 'job_recto_tutor')!;
-  const after = performPartTimeJob(start, rectoJob);
 
-  assert.equal(after.cash, start.cash + rectoJob.payPhp + rectoJob.bonusPhp);
-  assert.equal(after.energy, start.energy - rectoJob.energyCost);
-  assert.equal(after.jobsWorked, 1);
+  // Cannot start hustle while standing at the wrong landmark
+  const wrongStart = startSideHustle(state, rectoJob, 'sampaloc_dorm');
+  assert.equal(wrongStart.activeHustle, null);
+
+  // Start at Recto Hub -> must physically deliver to U-Belt Campus (no instant cash!)
+  state = startSideHustle(state, rectoJob, 'recto_hub');
+  assert.ok(state.activeHustle !== null);
+  assert.equal(state.cash, 480); // Not paid until physically delivered!
+
+  // Cannot deliver at wrong landmark
+  const wrongDrop = completeActiveSideHustle(state, 'recto_hub');
+  assert.ok(wrongDrop.activeHustle !== null);
+  assert.equal(wrongDrop.cash, 480);
+
+  // Deliver at U-Belt Campus -> paid with BSCS course bonus!
+  state = completeActiveSideHustle(state, 'ubelt_campus');
+  assert.equal(state.activeHustle, null);
+  assert.equal(state.cash, 480 + rectoJob.payPhp + rectoJob.bonusPhp);
+  assert.equal(state.jobsWorked, 1);
+  assert.equal(state.dailyCaps.hustlesCompleted, 1);
+
+  // Do a second hustle -> allowed, then 3rd hustle on same day is BLOCKED!
+  state = { ...state, energy: 95 };
+  state = startSideHustle(state, rectoJob, 'recto_hub');
+  state = completeActiveSideHustle(state, 'ubelt_campus');
+  assert.equal(state.dailyCaps.hustlesCompleted, DAILY_LIMITS.hustles);
+
+  const thirdAttempt = canStartSideHustle({ ...state, energy: 95 }, rectoJob);
+  assert.equal(thirdAttempt.ok, false);
 });
 
-test('graduation eligibility requires passing GWA, paid tuition, and story progress', () => {
+test('ANTI-CHEAT: classes enforce school hours (7AM-8PM), max 2/day, and quiz accuracy rewards', () => {
   let state = createInitialProgress();
-  let elig = evaluateGraduationEligibility(state);
-  assert.equal(elig.eligible, false);
+  // Nighttime at 10 PM -> blocked!
+  assert.equal(canAttendClass({ ...state, hour: 22 }).ok, false);
 
-  // Simulate paying tuition and reaching final thesis mission
-  state = {
+  // Attend Class 1 (Correct Answer -> +11 Academics)
+  const beforeAcad = state.academics;
+  state = attendClassWithQuiz(state, 'ubelt_campus', true);
+  assert.equal(state.academics, Math.min(100, beforeAcad + 11));
+  assert.equal(state.dailyCaps.classesAttended, 1);
+
+  // Attend Class 2 (Wrong Answer -> +5 Academics)
+  const afterClass1 = state.academics;
+  state = attendClassWithQuiz(state, 'ubelt_campus', false);
+  assert.equal(state.academics, Math.min(100, afterClass1 + 5));
+  assert.equal(state.dailyCaps.classesAttended, 2);
+
+  // Class 3 on the same day -> BLOCKED!
+  assert.equal(canAttendClass({ ...state, energy: 95, hour: 14 }).ok, false);
+});
+
+test('ANTI-CHEAT: cannot spam sleep on morning to farm free weekly allowance', () => {
+  let state = createInitialProgress();
+  // Advance past quest 1 so we test normal sleep rule at 7:30 AM with 92 Energy
+  state = { ...state, storyIndex: 1, energy: 92, hour: 8 };
+  assert.equal(canSleepAtDorm(state).ok, false);
+
+  // Sleeping through 7 days without productive actions WITHHOLDS weekly allowance!
+  const idleStart = { ...state, cash: 500, weeklyProductiveActions: 0 };
+  const afterIdleWeek = advanceGameTime(idleStart, 24 * 6.5);
+  assert.equal(afterIdleWeek.day, 7);
+  // No +350 allowance, only -250 rent!
+  assert.equal(afterIdleWeek.cash, 250);
+
+  // Active student (weeklyProductiveActions >= 2) DOES receive allowance (+350 - 250 = +100 net)
+  const activeStart = { ...state, cash: 500, weeklyProductiveActions: 3 };
+  const afterActiveWeek = advanceGameTime(activeStart, 24 * 6.5);
+  assert.equal(afterActiveWeek.day, 7);
+  assert.equal(afterActiveWeek.cash, 600);
+});
+
+test('ANTI-CHEAT: tuition and rent can ONLY be paid in person at Campus / Dorm', () => {
+  const state = { ...createInitialProgress(), cash: 1000 };
+
+  // Trying to pay tuition from Sampaloc Dorm does nothing!
+  const remoteTuition = payTuitionAtCampus(state, 'sampaloc_dorm', 400);
+  assert.equal(remoteTuition.tuitionPaid, 0);
+
+  // Paying in person at U-Belt Campus succeeds!
+  const inPersonTuition = payTuitionAtCampus(state, 'ubelt_campus', 400);
+  assert.equal(inPersonTuition.tuitionPaid, 400);
+  assert.equal(inPersonTuition.cash, 600);
+
+  // Trying to pay rent from U-Belt Campus does nothing!
+  const remoteRent = payRentAtDorm(state, 'ubelt_campus');
+  assert.equal(remoteRent.rentPaidThroughDay, 0);
+
+  // Paying in person at Sampaloc Dorm succeeds!
+  const inPersonRent = payRentAtDorm(state, 'sampaloc_dorm');
+  assert.equal(inPersonRent.rentPaidThroughDay, 8);
+});
+
+test('ANTI-CHEAT: tampered localStorage save JSON fails integrity checksum', () => {
+  const state = createInitialProgress();
+  const serialized = serializeVerifiedSave(state);
+  const validLoad = parseVerifiedSave(serialized);
+  assert.ok(validLoad !== null);
+  assert.equal(validLoad?.cash, state.cash);
+
+  // Player attempts to hack cash from 480 to 99999 in localStorage
+  const tampered = serialized.replace('"cash":480', '"cash":99999');
+  assert.equal(parseVerifiedSave(tampered), null);
+});
+
+test('progressive story quest chain advances step-by-step and enforces final tuition & GWA for graduation', () => {
+  let state = createInitialProgress();
+
+  // Step 1: Wake up at Sampaloc Dorm (cannot complete at wrong landmark)
+  assert.equal(completeCurrentQuestStep(state, 'ubelt_campus').storyIndex, 0);
+  state = completeCurrentQuestStep(state, 'sampaloc_dorm');
+  assert.equal(state.storyIndex, 1);
+
+  // Step 2: Commute to U-Belt Campus
+  state = completeCurrentQuestStep(state, 'ubelt_campus');
+  assert.equal(state.storyIndex, 2);
+
+  // Fast-forward to Final Defense step with UNPAID tuition -> Registrar blocks graduation!
+  const preFinalUnpaid = {
     ...state,
     cash: 2000,
     academics: 88,
-    tuitionPaid: state.tuitionRequired,
-    storyIndex: STORY_MISSIONS.length - 1,
-    completedMissions: STORY_MISSIONS.slice(0, STORY_MISSIONS.length - 1).map(
-      (m) => m.id
-    ),
+    tuitionPaid: 0,
+    storyIndex: STORY_QUESTS.length - 1,
+    completedMissions: STORY_QUESTS.slice(0, STORY_QUESTS.length - 1).map((q) => q.id),
   };
+  const blockedGrad = completeCurrentQuestStep(preFinalUnpaid, 'ubelt_campus', true);
+  assert.equal(blockedGrad.outcome, 'none');
+  assert.equal(blockedGrad.storyIndex, STORY_QUESTS.length - 1);
 
-  elig = evaluateGraduationEligibility(state);
-  assert.equal(elig.eligible, true);
-
-  // Completing final defense triggers Graduation Victory!
-  const graduated = applyChoiceEffect(
-    state,
-    { energy: -15, academics: 8, social: 15, advanceStory: true },
-    STORY_MISSIONS[STORY_MISSIONS.length - 1].id
-  );
+  // Pay tuition in person -> now eligible and Final Defense graduates with honors!
+  const paid = payTuitionAtCampus(preFinalUnpaid, 'ubelt_campus', preFinalUnpaid.tuitionRequired);
+  assert.equal(evaluateGraduationEligibility(paid).eligible, true);
+  const graduated = completeCurrentQuestStep(paid, 'ubelt_campus', true);
   assert.equal(graduated.outcome, 'graduated');
   assert.ok(graduated.honorsLabel.includes('Cum Laude'));
 });
 
-test('reachable defeat conditions trigger on burnout (0 energy) or severe debt', () => {
-  const start = createInitialProgress();
-  const burnedOut = applyChoiceEffect(start, { energy: -120 });
-  assert.equal(burnedOut.outcome, 'burnout');
-
-  const evicted = applyChoiceEffect(start, { cash: -900 });
-  assert.equal(evicted.outcome, 'evicted');
+test('sleepAtDorm advances cleanly to 6:30 AM next morning and resets daily caps', () => {
+  const tiredEvening = {
+    ...createInitialProgress(),
+    storyIndex: 2,
+    hour: 21,
+    energy: 30,
+    dailyCaps: {
+      day: 1,
+      classesAttended: 2,
+      hustlesCompleted: 2,
+      mealsEaten: 3,
+      datesHad: 1,
+      dormStudiedToday: true,
+      unwoundToday: true,
+      sleptToday: false,
+    },
+  };
+  const morning = sleepAtDorm(tiredEvening, 'sampaloc_dorm');
+  assert.equal(morning.day, 2);
+  assert.ok(Math.abs(morning.hour - 6.5) < 0.01);
+  assert.equal(morning.energy, 98);
+  assert.equal(morning.dailyCaps.classesAttended, 0);
+  assert.equal(morning.dailyCaps.hustlesCompleted, 0);
+  // Immediately trying to sleep again on Day 2 morning is BLOCKED!
+  assert.equal(canSleepAtDorm(morning).ok, false);
 });
 
-test('advancing 7 days processes weekly allowance and bedspace rent automatically', () => {
-  const start = createInitialProgress();
-  const afterWeek = advanceGameTime(start, 24 * 6.5);
-  assert.equal(afterWeek.day, 7);
-  // Working scholar: +350 allowance - 250 rent = +100 net
-  assert.equal(afterWeek.cash, start.cash + 100);
-});
-
-test('player spawn outside Sampaloc boarding house is on open walkable ground', () => {
+test('player spawn outside Sampaloc boarding house is walkable and near Sampaloc Dorm', () => {
   assert.equal(isWorldPointSolid(PLAYER_SPAWN.x, PLAYER_SPAWN.y, 8), false);
+  const dorm = getLandmarkById('sampaloc_dorm');
+  const dist = Math.hypot(dorm.interactX - PLAYER_SPAWN.x, dorm.interactY - PLAYER_SPAWN.y);
+  assert.ok(dist < 66, `Expected spawn near Sampaloc Dorm interact pad, got ${dist}px`);
 });
 
 test('3D player jump physics launches with upward velocity, falls under gravity, and lands with squash', async () => {
@@ -143,13 +293,11 @@ test('3D player jump physics launches with upward velocity, falls under gravity,
   const world = createInitialWorld();
   const p = world.player;
 
-  // Trigger jump
   stepPlayerJumpPhysics(p, true, 0.016);
   assert.ok(p.vz > 100);
   assert.ok(p.zHeight > 0);
   assert.ok(p.squashY > 1.05);
 
-  // Step until landing
   let landed = false;
   for (let i = 0; i < 80; i++) {
     if (stepPlayerJumpPhysics(p, false, 0.016)) {
@@ -170,14 +318,12 @@ test('3D vehicle physics supports acceleration, handbrake drifting, and suspensi
   jeep.isPlayerDriven = true;
   jeep.angle = 0;
 
-  // Accelerate straight east along España Blvd
   for (let i = 0; i < 45; i++) {
     stepVehicleDrivePhysics(jeep, 1, 0, false, false, 0.02);
   }
   assert.ok(jeep.speed > 120);
   assert.ok(jeep.wheelSpin > 5);
 
-  // Initiate sharp right turn while holding handbrake drift
   let sawDrift = false;
   let maxRoll = 0;
   for (let i = 0; i < 20; i++) {
@@ -192,21 +338,16 @@ test('3D vehicle physics supports acceleration, handbrake drifting, and suspensi
 test('360° swipe camera look wraps yaw cleanly and clamps vertical pitch', async () => {
   const { applyCameraSwipeDelta, projectInputByCamera } = await import('./worldEngine');
 
-  // Swiping right rotates yaw positively and wraps across +PI to -PI
   const wrapped = applyCameraSwipeDelta(Math.PI - 0.05, 0, 100, 0, -0.4, 0.6, 0.01);
   assert.ok(wrapped.yaw < 0 && wrapped.yaw > -Math.PI);
 
-  // Vertical pitch stays safely clamped within [minPitch, maxPitch]
   const clampedUp = applyCameraSwipeDelta(0, 0.5, 0, 500, -0.4, 0.6, 0.01);
   assert.equal(clampedUp.pitch, 0.6);
   const clampedDown = applyCameraSwipeDelta(0, -0.3, 0, -500, -0.4, 0.6, 0.01);
   assert.equal(clampedDown.pitch, -0.4);
 
-  // Camera-relative movement: facing East (+1, 0), pressing Forward moves East (+1, 0) & Right moves South (0, +1)
   const fwdEast = projectInputByCamera(1, 0, 1, 0);
   assert.ok(Math.abs(fwdEast.ix - 1) < 1e-6 && Math.abs(fwdEast.iy) < 1e-6);
   const rightFromEast = projectInputByCamera(0, 1, 1, 0);
   assert.ok(Math.abs(rightFromEast.ix) < 1e-6 && Math.abs(rightFromEast.iy - 1) < 1e-6);
 });
-
-

@@ -1,10 +1,11 @@
 import {
   CharacterCustomization,
-  ChoiceEffect,
+  DailyCapsState,
   DeadlineItem,
   EndRunSnapshot,
   PartTimeJob,
-  RoadCorridorId,
+  QuestStep,
+  RomanceCharacter,
   StudentProgressState,
   TrafficCongestionMap,
   TransitRoute,
@@ -14,8 +15,9 @@ import {
   getBackgroundMeta,
   getCourseMeta,
   ROMANCE_CHARACTERS,
-  STORY_MISSIONS,
+  STORY_QUESTS,
 } from './storyData';
+import { getLandmarkById } from './manilaMap';
 
 export const DEFAULT_CUSTOMIZATION: CharacterCustomization = {
   name: 'Miguel',
@@ -26,28 +28,55 @@ export const DEFAULT_CUSTOMIZATION: CharacterCustomization = {
   course: 'bs_cs',
 };
 
-export const SAVE_STORAGE_KEY = 'manila_8bit_save_v1';
+export const SAVE_STORAGE_KEY = 'manila_3d_save_v2';
+
+// Clear, cheat-proof daily caps & rules
+export const DAILY_LIMITS = {
+  classes: 2,
+  hustles: 2,
+  meals: 3,
+  dates: 1,
+} as const;
+
+export const SCHOOL_HOURS = {
+  open: 7,
+  close: 20,
+} as const;
+
+// Player must physically be near a stop on a route (<= 165 world px) to board it (no global teleport exploit!)
+export const TRANSIT_BOARDING_RADIUS_PX = 165;
+
+export interface ActionEligibility {
+  ok: boolean;
+  reason?: string;
+}
 
 export function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));
 }
 
+export function createDailyCaps(day: number): DailyCapsState {
+  return {
+    day,
+    classesAttended: 0,
+    hustlesCompleted: 0,
+    mealsEaten: 0,
+    datesHad: 0,
+    dormStudiedToday: false,
+    unwoundToday: false,
+    sleptToday: false,
+  };
+}
+
 /**
  * Converts 0..100 academic mastery score to authentic Philippine college GWA (1.00 = highest, 5.00 = failing).
- * 95..100 => 1.00..1.25 (Summa/Magna Cum Laude range)
- * 75 => 1.75 (Dean's List / Scholar safe)
- * 55 => 2.50 (Solid passing)
- * 40 => 3.00 (Minimum passing)
- * <40 => 3.25..5.00 (Academic probation / dismissal risk)
  */
 export function academicsToGwa(academics: number): number {
   const a = clamp(academics, 0, 100);
   let gwa: number;
   if (a >= 40) {
-    // 40 -> 3.00, 100 -> 1.00
     gwa = 3.0 - ((a - 40) / 60) * 2.0;
   } else {
-    // 0 -> 5.00, 40 -> 3.00
     gwa = 5.0 - (a / 40) * 2.0;
   }
   return Math.round(gwa * 100) / 100;
@@ -112,7 +141,12 @@ export function createInitialProgress(
     storyIndex: 0,
     completedMissions: [],
     jobsWorked: 0,
+    classesCompletedTotal: 0,
     eventsResolved: 0,
+    weeklyProductiveActions: 0,
+    quizCursor: 0,
+    dailyCaps: createDailyCaps(1),
+    activeHustle: null,
     romance: {
       maya: 15,
       kenji: 12,
@@ -122,7 +156,7 @@ export function createInitialProgress(
     weatherTimerHours: 9,
     activeEventIdsSeen: [],
     deadlines,
-    lastToast: 'Day 1 in Sampaloc! Check España Blvd for your SHS CET mission.',
+    lastToast: 'Day 1 · 7:30 AM: Press [E] at Sampaloc Dorm to pack your school bag!',
     outcome: 'none',
     outcomeReason: '',
     honorsLabel: '',
@@ -130,15 +164,13 @@ export function createInitialProgress(
 }
 
 /**
- * Computes real-time Metro Manila congestion (0 = free flowing, 1 = severe EDSA gridlock)
- * driven by time of day (AM/PM rush hours), weather (Habagat/Typhoon), and specific road artery.
+ * Computes real-time Metro Manila congestion (0 = free flowing, 1 = severe EDSA gridlock).
  */
 export function computeMetroCongestion(
   hour: number,
   weather: WeatherType
 ): TrafficCongestionMap {
   const h = ((hour % 24) + 24) % 24;
-  // Morning rush peaks around 8:00 AM, evening rush peaks around 18:30 PM (6:30 PM)
   const amRush = Math.exp(-Math.pow((h - 8.0) / 1.7, 2));
   const pmRush = Math.exp(-Math.pow((h - 18.5) / 2.1, 2));
   const midday = Math.exp(-Math.pow((h - 13.0) / 3.0, 2)) * 0.35;
@@ -176,22 +208,158 @@ export function calculateTransitTrip(
   route: TransitRoute,
   hour: number,
   weather: WeatherType
-): { farePhp: number; travelMinutes: number; congestion: number } {
+): { farePhp: number; travelMinutes: number; congestion: number; energyCost: number } {
   const map = computeMetroCongestion(hour, weather);
   const corridorCongestion = map[route.corridor];
-  // LRT-1 runs elevated above street traffic, so congestion barely slows it!
   const trafficMultiplier =
     route.mode === 'lrt1'
       ? 1 + corridorCongestion * 0.15
       : 1 + corridorCongestion * 1.25;
   const travelMinutes = Math.round(route.baseMinutes * trafficMultiplier);
-  // Tricycles charge slight rain surcharge during typhoons; Jeepney/LRT stay regulated student fare
   const farePhp =
     route.mode === 'tricycle' && weather === 'typhoon'
       ? route.fareStudent + 15
       : route.fareStudent;
-  return { farePhp, travelMinutes, congestion: corridorCongestion };
+  const energyCost = route.mode === 'lrt1' ? 3 : 5;
+  return { farePhp, travelMinutes, congestion: corridorCongestion, energyCost };
 }
+
+/**
+ * Anti-cheat transit boarding check: player MUST be physically near one of the route's stops
+ * to board a Jeepney, LRT-1 train, or TODA Tricycle (no global free teleport!).
+ */
+export function canBoardTransitFromPosition(
+  route: TransitRoute,
+  playerX: number,
+  playerY: number
+): { ok: boolean; nearestStopName: string; distanceM: number } {
+  let minDistPx = Infinity;
+  let nearestStopName = '';
+  for (const stopId of route.stops) {
+    const lm = getLandmarkById(stopId);
+    const d = Math.hypot(lm.interactX - playerX, lm.interactY - playerY);
+    if (d < minDistPx) {
+      minDistPx = d;
+      nearestStopName = lm.shortName;
+    }
+  }
+  return {
+    ok: minDistPx <= TRANSIT_BOARDING_RADIUS_PX,
+    nearestStopName,
+    distanceM: Math.round(minDistPx / 4),
+  };
+}
+
+// ==========================================
+// ANTI-CHEAT DAILY ACTION ELIGIBILITY CHECKS
+// ==========================================
+
+export function canAttendClass(state: StudentProgressState): ActionEligibility {
+  const course = getCourseMeta(state.profile.course);
+  if (state.hour < SCHOOL_HOURS.open || state.hour >= SCHOOL_HOURS.close) {
+    return { ok: false, reason: 'Campus classes open 7:00 AM – 8:00 PM only' };
+  }
+  if (state.dailyCaps.classesAttended >= DAILY_LIMITS.classes) {
+    return {
+      ok: false,
+      reason: `Daily limit reached (${DAILY_LIMITS.classes}/${DAILY_LIMITS.classes} classes today)`,
+    };
+  }
+  if (state.energy < course.studyDrain + 5) {
+    return {
+      ok: false,
+      reason: `Need at least ${course.studyDrain + 5} Energy to focus in class`,
+    };
+  }
+  return { ok: true };
+}
+
+export function canSleepAtDorm(state: StudentProgressState): ActionEligibility {
+  const activeQuest = STORY_QUESTS[state.storyIndex];
+  if (activeQuest && activeQuest.actionType === 'sleep') {
+    return { ok: true };
+  }
+  if (state.dailyCaps.sleptToday) {
+    return { ok: false, reason: 'Already rested today — finish your daily routine first' };
+  }
+  if (state.hour >= 6 && state.hour < 18 && state.energy > 65) {
+    return {
+      ok: false,
+      reason: 'Not tired yet (sleep after 6:00 PM or when Energy ≤ 65)',
+    };
+  }
+  return { ok: true };
+}
+
+export function canDormStudy(state: StudentProgressState): ActionEligibility {
+  if (state.dailyCaps.dormStudiedToday) {
+    return { ok: false, reason: 'Already reviewed notes today (max 1/day)' };
+  }
+  if (state.energy < 18) {
+    return { ok: false, reason: 'Need at least 18 Energy to review notes' };
+  }
+  return { ok: true };
+}
+
+export function canStartSideHustle(
+  state: StudentProgressState,
+  job: PartTimeJob
+): ActionEligibility {
+  if (state.activeHustle) {
+    const dest = getLandmarkById(state.activeHustle.dropoffLandmarkId);
+    return {
+      ok: false,
+      reason: `Finish active delivery to ${dest.shortName} first`,
+    };
+  }
+  if (state.dailyCaps.hustlesCompleted >= DAILY_LIMITS.hustles) {
+    return {
+      ok: false,
+      reason: `Daily hustle limit reached (${DAILY_LIMITS.hustles}/${DAILY_LIMITS.hustles} shifts today)`,
+    };
+  }
+  if (state.energy < job.energyCost + 5) {
+    return {
+      ok: false,
+      reason: `Need at least ${job.energyCost + 5} Energy for this hustle`,
+    };
+  }
+  return { ok: true };
+}
+
+export function canEatMeal(state: StudentProgressState): ActionEligibility {
+  if (state.dailyCaps.mealsEaten >= DAILY_LIMITS.meals) {
+    return {
+      ok: false,
+      reason: `Full for today (${DAILY_LIMITS.meals}/${DAILY_LIMITS.meals} meals eaten)`,
+    };
+  }
+  if (state.cash < 65) {
+    return { ok: false, reason: 'Need ₱65 cash' };
+  }
+  return { ok: true };
+}
+
+export function canUnwindLuneta(state: StudentProgressState): ActionEligibility {
+  if (state.dailyCaps.unwoundToday) {
+    return { ok: false, reason: 'Already unwound at Luneta today (max 1/day)' };
+  }
+  return { ok: true };
+}
+
+export function canRomanceDate(state: StudentProgressState): ActionEligibility {
+  if (state.dailyCaps.datesHad >= DAILY_LIMITS.dates) {
+    return { ok: false, reason: 'Already went on a campus hangout today (max 1/day)' };
+  }
+  if (state.cash < 90) {
+    return { ok: false, reason: 'Need ₱90 for coffee & snacks' };
+  }
+  return { ok: true };
+}
+
+// ==========================================
+// GRADUATION & TIME ENGINE
+// ==========================================
 
 export interface GraduationEligibility {
   eligible: boolean;
@@ -214,9 +382,9 @@ export function evaluateGraduationEligibility(
   const gwa = academicsToGwa(state.academics);
   const gwaOk = gwa <= course.gwaRetentionMax;
   const tuitionOk = state.tuitionPaid >= state.tuitionRequired;
-  const missionsRequired = STORY_MISSIONS.length;
+  const missionsRequired = STORY_QUESTS.length;
   const missionsCompleted = state.completedMissions.length;
-  const missionsOk = missionsCompleted >= missionsRequired - 1; // Ready for final defense or completed
+  const missionsOk = missionsCompleted >= missionsRequired - 1;
   const scholarshipActive =
     bg.scholarshipGwaCap !== null && gwa <= bg.scholarshipGwaCap;
 
@@ -228,12 +396,12 @@ export function evaluateGraduationEligibility(
   }
   if (!tuitionOk) {
     reasons.push(
-      `Unpaid tuition balance: ₱${state.tuitionRequired - state.tuitionPaid}`
+      `Unpaid tuition balance: ₱${state.tuitionRequired - state.tuitionPaid} (Pay at U-Belt Registrar)`
     );
   }
   if (missionsCompleted < missionsRequired) {
     reasons.push(
-      `Story milestones: ${missionsCompleted}/${missionsRequired} complete`
+      `Story quests: ${missionsCompleted}/${missionsRequired} complete`
     );
   }
 
@@ -256,15 +424,30 @@ export function getNextWeather(
   day: number,
   seed: number
 ): WeatherType {
-  // Deterministic cycle with realistic Philippine monsoon/typhoon arcs
   const roll = Math.abs(Math.sin(day * 12.9898 + seed * 78.233)) % 1;
   if (current === 'typhoon') return 'habagat_rain';
   if (current === 'habagat_rain') return roll < 0.35 ? 'typhoon' : 'overcast';
   if (current === 'overcast') return roll < 0.55 ? 'habagat_rain' : 'clear';
-  // From clear
   if (roll < 0.45) return 'clear';
   if (roll < 0.82) return 'overcast';
   return 'habagat_rain';
+}
+
+function applyScholarshipCheck(state: StudentProgressState): StudentProgressState {
+  const bg = getBackgroundMeta(state.profile.background);
+  const gwa = academicsToGwa(state.academics);
+  if (
+    bg.scholarshipGwaCap !== null &&
+    gwa > bg.scholarshipGwaCap &&
+    state.tuitionRequired === bg.tuitionPerSem
+  ) {
+    return {
+      ...state,
+      tuitionRequired: bg.tuitionPerSem + 600,
+      lastToast: `GWA slipped past ${bg.scholarshipGwaCap.toFixed(2)}! Scholarship probation: tuition +₱600.`,
+    };
+  }
+  return state;
 }
 
 export function advanceGameTime(
@@ -273,7 +456,11 @@ export function advanceGameTime(
 ): StudentProgressState {
   if (state.outcome !== 'none' || deltaHours <= 0) return state;
 
-  let next = { ...state, deadlines: state.deadlines.map((d) => ({ ...d })) };
+  let next: StudentProgressState = {
+    ...state,
+    dailyCaps: { ...state.dailyCaps },
+    deadlines: state.deadlines.map((d) => ({ ...d })),
+  };
   const bg = getBackgroundMeta(next.profile.background);
 
   next.hour += deltaHours;
@@ -282,24 +469,36 @@ export function advanceGameTime(
   while (next.hour >= 24) {
     next.hour -= 24;
     next.day += 1;
+    // Reset daily caps cleanly on the start of each new day
+    next.dailyCaps = createDailyCaps(next.day);
 
     // Weekly allowance & rent billing every 7 days
     if (next.day % 7 === 0) {
-      next.cash += bg.weeklyAllowance;
-      // If rent wasn't pre-paid, auto-bill or trigger late warning
+      // Anti-cheat: weekly family allowance ONLY arrives if you were genuinely productive this week!
+      const earnedAllowance = next.weeklyProductiveActions >= 2;
+      if (earnedAllowance) {
+        next.cash += bg.weeklyAllowance;
+      }
+      next.weeklyProductiveActions = 0;
+
       if (next.rentPaidThroughDay < next.day) {
         if (next.cash >= bg.weeklyRent) {
           next.cash -= bg.weeklyRent;
           next.rentPaidThroughDay = next.day;
-          next.lastToast = `Week ${Math.floor(next.day / 7)} allowance +₱${bg.weeklyAllowance}, dorm rent -₱${bg.weeklyRent} paid.`;
+          next.lastToast = earnedAllowance
+            ? `Week ${Math.floor(next.day / 7)} allowance +₱${bg.weeklyAllowance}, dorm rent -₱${bg.weeklyRent} paid.`
+            : `Allowance withheld (attend classes/quests!), dorm rent -₱${bg.weeklyRent} billed.`;
         } else {
           next.cash -= bg.weeklyRent;
           next.social = clamp(next.social - 10, 0, 100);
-          next.lastToast = `Overdue dorm rent! Cash is negative (₱${next.cash}). Work a shift immediately!`;
+          next.lastToast = `Overdue dorm rent! Wallet is ₱${next.cash}. Complete a side hustle soon!`;
         }
       } else {
-        next.lastToast = `Weekly family allowance arrived: +₱${bg.weeklyAllowance}!`;
+        next.lastToast = earnedAllowance
+          ? `Weekly family allowance arrived: +₱${bg.weeklyAllowance}!`
+          : 'Weekly allowance withheld — stay active in classes and quests!';
       }
+
       const rentDl = next.deadlines.find((d) => d.category === 'rent');
       if (rentDl) {
         rentDl.dueDay = next.day + 7;
@@ -308,7 +507,7 @@ export function advanceGameTime(
       }
     }
 
-    // Small daily academic decay if student neglects classes for days
+    // Small daily academic decay so students must attend classes regularly
     next.academics = clamp(next.academics - 1.2, 0, 100);
   }
 
@@ -317,115 +516,448 @@ export function advanceGameTime(
     next.weatherTimerHours = next.weather === 'typhoon' ? 5 : 8;
   }
 
+  next = applyScholarshipCheck(next);
   return checkEndConditions(next);
 }
 
-export function applyChoiceEffect(
+// ==========================================
+// STRICT GAMEPLAY ACTION EXECUTORS
+// ==========================================
+
+export function sleepAtDorm(
   state: StudentProgressState,
-  effect: ChoiceEffect,
-  missionIdCompleted?: string,
-  toastOverride?: string
+  currentLandmarkId: string
 ): StudentProgressState {
-  if (state.outcome !== 'none') return state;
+  if (state.outcome !== 'none' || currentLandmarkId !== 'sampaloc_dorm') return state;
+  const check = canSleepAtDorm(state);
+  if (!check.ok) {
+    return { ...state, lastToast: check.reason ?? 'Cannot sleep right now.' };
+  }
+
+  // Advance cleanly to 6:30 AM next morning (so you wake up rested for a real new school day!)
+  const hoursUntilMorning =
+    state.hour < 6.5 ? 6.5 - state.hour : 24 - state.hour + 6.5;
+
+  let next = advanceGameTime(state, hoursUntilMorning);
+  next = {
+    ...next,
+    energy: clamp(next.energy + 68, 0, 100),
+    dailyCaps: {
+      ...next.dailyCaps,
+      sleptToday: false, // Fresh morning; still blocked from re-sleeping by hour < 18 & energy > 65!
+    },
+    lastToast: `Good morning! Day ${next.day} · 6:30 AM — rested and ready for Manila.`,
+  };
+  return checkEndConditions(next);
+}
+
+export function attendClassWithQuiz(
+  state: StudentProgressState,
+  currentLandmarkId: string,
+  answeredCorrectly: boolean
+): StudentProgressState {
+  const isCampus =
+    currentLandmarkId === 'ubelt_campus' ||
+    currentLandmarkId === 'up_katipunan' ||
+    currentLandmarkId === 'pgh_taft';
+  if (state.outcome !== 'none' || !isCampus) return state;
+
+  const check = canAttendClass(state);
+  if (!check.ok) {
+    return { ...state, lastToast: check.reason ?? 'Cannot attend class now.' };
+  }
 
   const course = getCourseMeta(state.profile.course);
-  const socialBonusMult = state.profile.course === 'ba_comm' ? 1.25 : 1;
+  const acadGain = answeredCorrectly ? 11 : 5;
+  const socialGain = state.profile.course === 'ba_comm' ? 4 : 3;
+
+  let next: StudentProgressState = {
+    ...state,
+    energy: clamp(state.energy - course.studyDrain, 0, 100),
+    academics: clamp(state.academics + acadGain, 0, 100),
+    social: clamp(state.social + socialGain, 0, 100),
+    classesCompletedTotal: state.classesCompletedTotal + 1,
+    weeklyProductiveActions: state.weeklyProductiveActions + 1,
+    quizCursor: state.quizCursor + 1,
+    dailyCaps: {
+      ...state.dailyCaps,
+      classesAttended: state.dailyCaps.classesAttended + 1,
+    },
+    lastToast: answeredCorrectly
+      ? `Aced ${course.shortCode} class quiz! +${acadGain} Academics · GWA improved!`
+      : `Attended ${course.shortCode} lecture (+${acadGain} Academics). Review that concept for exams!`,
+  };
+
+  next = advanceGameTime(next, 2.5);
+  return checkEndConditions(next);
+}
+
+export function dormSelfStudy(
+  state: StudentProgressState,
+  currentLandmarkId: string
+): StudentProgressState {
+  if (state.outcome !== 'none' || currentLandmarkId !== 'sampaloc_dorm') return state;
+  const check = canDormStudy(state);
+  if (!check.ok) {
+    return { ...state, lastToast: check.reason ?? 'Cannot study right now.' };
+  }
+
+  let next: StudentProgressState = {
+    ...state,
+    energy: clamp(state.energy - 15, 0, 100),
+    academics: clamp(state.academics + 5, 0, 100),
+    weeklyProductiveActions: state.weeklyProductiveActions + 1,
+    dailyCaps: {
+      ...state.dailyCaps,
+      dormStudiedToday: true,
+    },
+    lastToast: 'Reviewed notes at your Sampaloc desk (+5 Academics, -15 Energy).',
+  };
+  next = advanceGameTime(next, 2);
+  return checkEndConditions(next);
+}
+
+export function eatKarinderyaMeal(
+  state: StudentProgressState,
+  currentLandmarkId: string
+): StudentProgressState {
+  const foodSpots = [
+    'divisoria_market',
+    'baywalk_sunset',
+    'cubao_terminal',
+    'bgc_cafe',
+    'intramuros_cafe',
+  ];
+  if (state.outcome !== 'none' || !foodSpots.includes(currentLandmarkId)) return state;
+  const check = canEatMeal(state);
+  if (!check.ok) {
+    return { ...state, lastToast: check.reason ?? 'Cannot eat right now.' };
+  }
+
+  let next: StudentProgressState = {
+    ...state,
+    cash: state.cash - 65,
+    energy: clamp(state.energy + 32, 0, 100),
+    dailyCaps: {
+      ...state.dailyCaps,
+      mealsEaten: state.dailyCaps.mealsEaten + 1,
+    },
+    lastToast: `Ate hot Siomai Rice & Gulaman (-₱65, +32 Energy). Meals today: ${state.dailyCaps.mealsEaten + 1}/${DAILY_LIMITS.meals}.`,
+  };
+  next = advanceGameTime(next, 0.75);
+  return checkEndConditions(next);
+}
+
+export function unwindAtLuneta(
+  state: StudentProgressState,
+  currentLandmarkId: string
+): StudentProgressState {
+  if (state.outcome !== 'none' || currentLandmarkId !== 'luneta_park') return state;
+  const check = canUnwindLuneta(state);
+  if (!check.ok) {
+    return { ...state, lastToast: check.reason ?? 'Already unwound today.' };
+  }
+
+  let next: StudentProgressState = {
+    ...state,
+    energy: clamp(state.energy + 18, 0, 100),
+    social: clamp(state.social + 6, 0, 100),
+    dailyCaps: {
+      ...state.dailyCaps,
+      unwoundToday: true,
+    },
+    lastToast: 'Fresh breeze by the Rizal Monument (+18 Energy, +6 Social).',
+  };
+  next = advanceGameTime(next, 1);
+  return checkEndConditions(next);
+}
+
+export function goOnCampusDate(
+  state: StudentProgressState,
+  rc: RomanceCharacter,
+  currentLandmarkId: string
+): StudentProgressState {
+  if (state.outcome !== 'none' || rc.favoriteSpotId !== currentLandmarkId) return state;
+  const check = canRomanceDate(state);
+  if (!check.ok) {
+    return { ...state, lastToast: check.reason ?? 'Cannot go on a date now.' };
+  }
+
+  const socialMult = state.profile.course === 'ba_comm' ? 1.25 : 1;
+  const rGain = Math.round(16 * socialMult);
+  const sGain = Math.round(10 * socialMult);
+
+  let next: StudentProgressState = {
+    ...state,
+    cash: state.cash - 90,
+    energy: clamp(state.energy + 15, 0, 100),
+    social: clamp(state.social + sGain, 0, 100),
+    academics: clamp(state.academics + (rc.id === 'maya' ? 4 : 0), 0, 100),
+    romance: {
+      ...state.romance,
+      [rc.id]: clamp(state.romance[rc.id] + rGain, 0, 100),
+    },
+    dailyCaps: {
+      ...state.dailyCaps,
+      datesHad: state.dailyCaps.datesHad + 1,
+    },
+    lastToast: `Great hangout with ${rc.name}! (+${rGain} Romance, +15 Energy, -₱90)`,
+  };
+  next = advanceGameTime(next, 1.5);
+  return checkEndConditions(next);
+}
+
+export function payTuitionAtCampus(
+  state: StudentProgressState,
+  currentLandmarkId: string,
+  requestedAmount: number
+): StudentProgressState {
+  const isCampus =
+    currentLandmarkId === 'ubelt_campus' ||
+    currentLandmarkId === 'up_katipunan' ||
+    currentLandmarkId === 'pgh_taft';
+  if (state.outcome !== 'none' || !isCampus) return state;
+
+  const remaining = Math.max(0, state.tuitionRequired - state.tuitionPaid);
+  const payAmt = Math.min(Math.max(0, requestedAmount), remaining);
+  if (payAmt <= 0 || state.cash < payAmt) {
+    return { ...state, lastToast: 'Not enough cash for tuition installment.' };
+  }
+
+  const nextPaid = state.tuitionPaid + payAmt;
+  const deadlines = state.deadlines.map((d) =>
+    d.id === 'dl_tuition' && nextPaid >= state.tuitionRequired
+      ? { ...d, completed: true }
+      : { ...d }
+  );
+
+  return {
+    ...state,
+    cash: state.cash - payAmt,
+    tuitionPaid: nextPaid,
+    deadlines,
+    weeklyProductiveActions: state.weeklyProductiveActions + 1,
+    lastToast:
+      nextPaid >= state.tuitionRequired
+        ? `Tuition 100% CLEARED at Registrar! (₱${nextPaid}/₱${state.tuitionRequired})`
+        : `Paid ₱${payAmt} at Campus Registrar! Remaining balance: ₱${state.tuitionRequired - nextPaid}.`,
+  };
+}
+
+export function payRentAtDorm(
+  state: StudentProgressState,
+  currentLandmarkId: string
+): StudentProgressState {
+  if (state.outcome !== 'none' || currentLandmarkId !== 'sampaloc_dorm') return state;
+  const bg = getBackgroundMeta(state.profile.background);
+  if (state.cash < bg.weeklyRent) {
+    return { ...state, lastToast: `Need ₱${bg.weeklyRent} to pay Aling Nena.` };
+  }
+
+  const deadlines = state.deadlines.map((d) =>
+    d.category === 'rent' ? { ...d, completed: true } : { ...d }
+  );
+
+  return {
+    ...state,
+    cash: state.cash - bg.weeklyRent,
+    rentPaidThroughDay: Math.max(state.rentPaidThroughDay, state.day) + 7,
+    social: clamp(state.social + 4, 0, 100),
+    deadlines,
+    lastToast: `Paid Aling Nena ₱${bg.weeklyRent} in person! Bedspace cleared for 7 days.`,
+  };
+}
+
+// ==========================================
+// PHYSICAL SIDE-HUSTLE PICKUP -> DROPOFF SYSTEM
+// ==========================================
+
+export function startSideHustle(
+  state: StudentProgressState,
+  job: PartTimeJob,
+  currentLandmarkId: string
+): StudentProgressState {
+  if (state.outcome !== 'none' || job.landmarkId !== currentLandmarkId) return state;
+  const check = canStartSideHustle(state, job);
+  if (!check.ok) {
+    return { ...state, lastToast: check.reason ?? 'Cannot start side hustle.' };
+  }
+
+  const isCourseBonus = job.preferredCourse === state.profile.course;
+  const totalPay = job.payPhp + (isCourseBonus ? job.bonusPhp : 0);
+  const pickupEnergy = Math.round(job.energyCost * 0.35);
+  const dropoffEnergy = job.energyCost - pickupEnergy;
+  const dest = getLandmarkById(job.dropoffLandmarkId);
+
+  return {
+    ...state,
+    energy: clamp(state.energy - pickupEnergy, 1, 100),
+    activeHustle: {
+      jobId: job.id,
+      title: job.title,
+      cargoLabel: job.cargoLabel,
+      pickupLandmarkId: job.landmarkId,
+      dropoffLandmarkId: job.dropoffLandmarkId,
+      payPhp: totalPay,
+      bonusApplied: isCourseBonus,
+      remainingEnergyCost: dropoffEnergy,
+      hoursCost: job.hoursCost,
+      academicDelta: job.academicDelta,
+      socialDelta: job.socialDelta,
+    },
+    lastToast: `Accepted ${job.title}! Follow the CYAN beacon to ${dest.shortName} (+₱${totalPay}).`,
+  };
+}
+
+export function completeActiveSideHustle(
+  state: StudentProgressState,
+  currentLandmarkId: string
+): StudentProgressState {
+  if (state.outcome !== 'none' || !state.activeHustle) return state;
+  const hustle = state.activeHustle;
+  if (hustle.dropoffLandmarkId !== currentLandmarkId) return state;
+
+  const socialMult = state.profile.course === 'ba_comm' ? 1.25 : 1;
+  const sDelta =
+    hustle.socialDelta > 0 ? Math.round(hustle.socialDelta * socialMult) : hustle.socialDelta;
+
+  let next: StudentProgressState = {
+    ...state,
+    cash: state.cash + hustle.payPhp,
+    energy: clamp(state.energy - hustle.remainingEnergyCost, 0, 100),
+    academics: clamp(state.academics + hustle.academicDelta, 0, 100),
+    social: clamp(state.social + sDelta, 0, 100),
+    activeHustle: null,
+    jobsWorked: state.jobsWorked + 1,
+    weeklyProductiveActions: state.weeklyProductiveActions + 1,
+    dailyCaps: {
+      ...state.dailyCaps,
+      hustlesCompleted: state.dailyCaps.hustlesCompleted + 1,
+    },
+    lastToast: `Delivered ${hustle.cargoLabel}! Earned +₱${hustle.payPhp}${hustle.bonusApplied ? ' (Course Bonus!)' : ''}`,
+  };
+
+  next = advanceGameTime(next, hustle.hoursCost);
+  return checkEndConditions(next);
+}
+
+// ==========================================
+// PROGRESSIVE PHYSICAL STORY QUEST EXECUTOR
+// ==========================================
+
+export function getCurrentQuestStep(state: StudentProgressState): QuestStep | null {
+  return STORY_QUESTS[state.storyIndex] ?? null;
+}
+
+export function completeCurrentQuestStep(
+  state: StudentProgressState,
+  currentLandmarkId: string,
+  quizAnsweredCorrectly?: boolean
+): StudentProgressState {
+  if (state.outcome !== 'none') return state;
+  const quest = STORY_QUESTS[state.storyIndex];
+  if (!quest || quest.targetLandmarkId !== currentLandmarkId) return state;
+
+  if (quest.requiredCash && state.cash < quest.requiredCash) {
+    return {
+      ...state,
+      lastToast: `Need ₱${quest.requiredCash} cash for "${quest.title}". Run a side hustle first!`,
+    };
+  }
+
+  const course = getCourseMeta(state.profile.course);
+  const isFinalDefense = state.storyIndex === STORY_QUESTS.length - 1;
+
+  // On Final Defense, enforce Tuition Clearance strictly before graduating!
+  if (isFinalDefense && state.tuitionPaid < state.tuitionRequired) {
+    const left = state.tuitionRequired - state.tuitionPaid;
+    return {
+      ...state,
+      lastToast: `Registrar Hold: Pay remaining ₱${left} Tuition at U-Belt Campus before your Final Defense!`,
+    };
+  }
+
+  // Handle Sleep Quest Step specially so the player wakes up on a fresh morning!
+  if (quest.actionType === 'sleep') {
+    let rested = sleepAtDorm(state, currentLandmarkId);
+    rested = {
+      ...rested,
+      storyIndex: Math.min(state.storyIndex + 1, STORY_QUESTS.length),
+      completedMissions: state.completedMissions.includes(quest.id)
+        ? state.completedMissions
+        : [...state.completedMissions, quest.id],
+      weeklyProductiveActions: rested.weeklyProductiveActions + 1,
+      lastToast: quest.completeToast,
+    };
+    return checkEndConditions(rested);
+  }
+
+  const socialMult = state.profile.course === 'ba_comm' ? 1.25 : 1;
+  const quizBonus =
+    quest.actionType === 'study_quiz'
+      ? quizAnsweredCorrectly
+        ? 4
+        : -3
+      : 0;
 
   let next: StudentProgressState = {
     ...state,
     romance: { ...state.romance },
-    completedMissions: [...state.completedMissions],
-    deadlines: state.deadlines.map((d) => ({ ...d })),
+    completedMissions: state.completedMissions.includes(quest.id)
+      ? [...state.completedMissions]
+      : [...state.completedMissions, quest.id],
+    deadlines: state.deadlines.map((d) =>
+      quest.completeDeadlineId && d.id === quest.completeDeadlineId
+        ? { ...d, completed: true }
+        : { ...d }
+    ),
+    storyIndex: Math.min(state.storyIndex + 1, STORY_QUESTS.length),
+    weeklyProductiveActions: state.weeklyProductiveActions + 1,
+    quizCursor:
+      quest.actionType === 'study_quiz' ? state.quizCursor + 1 : state.quizCursor,
   };
 
-  if (effect.cash) next.cash += effect.cash;
-  if (effect.energy) next.energy = clamp(next.energy + effect.energy, 0, 100);
-  if (effect.academics) {
-    next.academics = clamp(next.academics + effect.academics, 0, 100);
+  if (quest.rewardCash) next.cash += quest.rewardCash;
+  if (quest.rewardEnergy) next.energy = clamp(next.energy + quest.rewardEnergy, 0, 100);
+  const totalAcad = (quest.rewardAcademics ?? 0) + quizBonus;
+  if (totalAcad !== 0) next.academics = clamp(next.academics + totalAcad, 0, 100);
+  if (quest.rewardSocial) {
+    const sDelta =
+      quest.rewardSocial > 0
+        ? Math.round(quest.rewardSocial * socialMult)
+        : quest.rewardSocial;
+    next.social = clamp(next.social + sDelta, 0, 100);
   }
-  if (effect.social) {
-    const delta =
-      effect.social > 0 ? Math.round(effect.social * socialBonusMult) : effect.social;
-    next.social = clamp(next.social + delta, 0, 100);
-  }
-  if (effect.romanceId && effect.romanceDelta) {
-    const rDelta = Math.round(effect.romanceDelta * socialBonusMult);
-    next.romance[effect.romanceId] = clamp(
-      next.romance[effect.romanceId] + rDelta,
+  if (quest.romanceId && quest.romanceDelta) {
+    next.romance[quest.romanceId] = clamp(
+      next.romance[quest.romanceId] + Math.round(quest.romanceDelta * socialMult),
       0,
       100
     );
   }
-  if (effect.payTuition) {
-    const payAmt = Math.min(effect.payTuition, next.tuitionRequired - next.tuitionPaid);
-    if (payAmt > 0 && next.cash >= payAmt) {
-      next.cash -= payAmt;
-      next.tuitionPaid += payAmt;
-      if (next.tuitionPaid >= next.tuitionRequired) {
-        const dl = next.deadlines.find((d) => d.id === 'dl_tuition');
-        if (dl) dl.completed = true;
-      }
-    }
-  }
-  if (effect.payRent) {
-    const bg = getBackgroundMeta(next.profile.background);
-    if (next.cash >= bg.weeklyRent) {
-      next.cash -= bg.weeklyRent;
-      next.rentPaidThroughDay = Math.max(next.rentPaidThroughDay, next.day) + 7;
-      const dl = next.deadlines.find((d) => d.category === 'rent');
-      if (dl) dl.completed = true;
-    }
-  }
-  if (effect.completeDeadlineId) {
-    const dl = next.deadlines.find((d) => d.id === effect.completeDeadlineId);
-    if (dl) dl.completed = true;
-  }
-  if (effect.triggerWeather) {
-    next.weather = effect.triggerWeather;
+  if (quest.triggerWeather) {
+    next.weather = quest.triggerWeather;
     next.weatherTimerHours = 6;
   }
-  if (missionIdCompleted && !next.completedMissions.includes(missionIdCompleted)) {
-    next.completedMissions.push(missionIdCompleted);
-  }
-  if (effect.advanceStory) {
-    next.storyIndex = Math.min(next.storyIndex + 1, STORY_MISSIONS.length);
-  }
-  if (toastOverride) {
-    next.lastToast = toastOverride;
+
+  next.lastToast =
+    quest.actionType === 'study_quiz' && quizAnsweredCorrectly === false
+      ? `${quest.title} finished (review missed concept!). ${quest.completeToast}`
+      : quest.completeToast;
+
+  if (quest.hoursCost > 0) {
+    next = advanceGameTime(next, quest.hoursCost);
+  } else {
+    next = applyScholarshipCheck(next);
   }
 
-  // Advance clock if hours cost specified
-  if (effect.hours && effect.hours > 0) {
-    next = advanceGameTime(next, effect.hours);
-  }
-
-  // Scholarship tuition waiver check for Working Scholars maintaining top GWA!
-  const bg = getBackgroundMeta(next.profile.background);
-  const gwa = academicsToGwa(next.academics);
-  if (
-    bg.scholarshipGwaCap !== null &&
-    gwa > bg.scholarshipGwaCap &&
-    next.tuitionRequired === bg.tuitionPerSem
-  ) {
-    // Lost scholarship discount -> tuition increases by ₱600
-    next.tuitionRequired = bg.tuitionPerSem + 600;
-    next.lastToast = `GWA slipped past ${bg.scholarshipGwaCap.toFixed(2)}! Scholarship warning: tuition increased.`;
-  }
-
-  // If final thesis mission completed, check graduation!
-  if (next.storyIndex >= STORY_MISSIONS.length && next.outcome === 'none') {
+  // Final Defense Graduation Resolution
+  if (next.storyIndex >= STORY_QUESTS.length && next.outcome === 'none') {
     const finalGwa = academicsToGwa(next.academics);
     if (finalGwa <= course.gwaRetentionMax && next.tuitionPaid >= next.tuitionRequired) {
       next.outcome = 'graduated';
       next.honorsLabel = getHonorsLabel(finalGwa);
-      next.outcomeReason = `You conquered Metro Manila traffic, typhoons, and broke-student bills to graduate with ${course.title} (${next.honorsLabel})!`;
-    } else if (next.tuitionPaid < next.tuitionRequired) {
-      // Allow player to go earn remaining tuition and come back!
-      next.storyIndex = STORY_MISSIONS.length - 1;
-      next.completedMissions = next.completedMissions.filter(
-        (id) => id !== STORY_MISSIONS[STORY_MISSIONS.length - 1].id
-      );
-      next.lastToast = `Thesis approved, but Registrar requires ₱${next.tuitionRequired - next.tuitionPaid} remaining tuition before releasing your diploma!`;
+      next.outcomeReason = `You conquered Metro Manila traffic, real side hustles, exams, and bills to graduate with ${course.title} (${next.honorsLabel})!`;
     } else {
       next.outcome = 'dismissed';
       next.outcomeReason = `Your final GWA (${finalGwa.toFixed(2)}) fell below the ${course.shortCode} graduation cutoff (${course.gwaRetentionMax.toFixed(2)}).`;
@@ -435,28 +967,46 @@ export function applyChoiceEffect(
   return checkEndConditions(next);
 }
 
-export function performPartTimeJob(
+export function applyTransitRide(
   state: StudentProgressState,
-  job: PartTimeJob
-): StudentProgressState {
-  if (state.outcome !== 'none') return state;
-  const isCourseBonus = job.preferredCourse === state.profile.course;
-  const totalPay = job.payPhp + (isCourseBonus ? job.bonusPhp : 0);
+  route: TransitRoute,
+  playerX: number,
+  playerY: number
+): { state: StudentProgressState; boarded: boolean; farePhp: number; travelMinutes: number } {
+  const proximity = canBoardTransitFromPosition(route, playerX, playerY);
+  const trip = calculateTransitTrip(route, state.hour, state.weather);
+  if (!proximity.ok) {
+    return {
+      state: {
+        ...state,
+        lastToast: `Too far from ${route.name}! Walk/drive within ${Math.round(TRANSIT_BOARDING_RADIUS_PX / 4)}m of ${proximity.nearestStopName} stop.`,
+      },
+      boarded: false,
+      farePhp: trip.farePhp,
+      travelMinutes: trip.travelMinutes,
+    };
+  }
+  if (state.cash < trip.farePhp) {
+    return {
+      state: { ...state, lastToast: `Need ₱${trip.farePhp} student fare to board.` },
+      boarded: false,
+      farePhp: trip.farePhp,
+      travelMinutes: trip.travelMinutes,
+    };
+  }
 
-  let next = applyChoiceEffect(
-    state,
-    {
-      cash: totalPay,
-      energy: -job.energyCost,
-      academics: job.academicDelta,
-      social: job.socialDelta,
-      hours: job.hoursCost,
-    },
-    undefined,
-    `Finished ${job.title}: +₱${totalPay}${isCourseBonus ? ' (Course Bonus!)' : ''}`
-  );
-  next = { ...next, jobsWorked: next.jobsWorked + 1 };
-  return checkEndConditions(next);
+  let next: StudentProgressState = {
+    ...state,
+    cash: state.cash - trip.farePhp,
+    energy: clamp(state.energy - trip.energyCost, 0, 100),
+  };
+  next = advanceGameTime(next, trip.travelMinutes / 60);
+  return {
+    state: checkEndConditions(next),
+    boarded: true,
+    farePhp: trip.farePhp,
+    travelMinutes: trip.travelMinutes,
+  };
 }
 
 export function checkEndConditions(
@@ -470,7 +1020,7 @@ export function checkEndConditions(
       ...state,
       outcome: 'burnout',
       outcomeReason:
-        'Total exhaustion! Skipping sleep and meals caught up to you—you collapsed at a Sampaloc jeepney stop and had to file a medical leave of absence.',
+        'Total exhaustion! Skipping sleep and meals caught up to you—you collapsed at a Sampaloc jeepney stop and had to file a medical leave.',
     };
   }
   if (state.cash <= -350) {
@@ -516,7 +1066,7 @@ export function buildEndRunSnapshot(state: StudentProgressState): EndRunSnapshot
     cash: state.cash,
     daysSurvived: state.day,
     missionsCompleted: state.completedMissions.length,
-    totalMissions: STORY_MISSIONS.length,
+    totalMissions: STORY_QUESTS.length,
     jobsWorked: state.jobsWorked,
     topRomance,
   };
@@ -542,10 +1092,61 @@ export function getUrgentDeadlineLabel(state: StudentProgressState): string | nu
   return `${next.title} · ${daysLeft}d left`;
 }
 
+// Lightweight anti-tamper checksum for localStorage saves
+export function computeSaveChecksum(payloadJson: string): string {
+  let hash = 2166136261;
+  const salt = 'manila_iskolar_fairplay_v2';
+  const combined = `${salt}:${payloadJson}`;
+  for (let i = 0; i < combined.length; i++) {
+    hash ^= combined.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+export function serializeVerifiedSave(state: StudentProgressState): string {
+  const payloadJson = JSON.stringify(state);
+  const sig = computeSaveChecksum(payloadJson);
+  return JSON.stringify({ v: 2, sig, data: state });
+}
+
+export function parseVerifiedSave(raw: string): StudentProgressState | null {
+  try {
+    const wrapper = JSON.parse(raw) as {
+      v?: number;
+      sig?: string;
+      data?: StudentProgressState;
+    };
+    if (!wrapper || wrapper.v !== 2 || typeof wrapper.sig !== 'string' || !wrapper.data) {
+      return null;
+    }
+    const expectedSig = computeSaveChecksum(JSON.stringify(wrapper.data));
+    if (expectedSig !== wrapper.sig) {
+      return null; // Reject tampered localStorage edits!
+    }
+    const d = wrapper.data;
+    if (!d.profile || typeof d.cash !== 'number' || !d.dailyCaps) {
+      return null;
+    }
+    return {
+      ...d,
+      day: Math.max(1, Math.floor(d.day)),
+      hour: clamp(d.hour, 0, 23.99),
+      cash: clamp(d.cash, -5000, 50000),
+      energy: clamp(d.energy, 0, 100),
+      academics: clamp(d.academics, 0, 100),
+      social: clamp(d.social, 0, 100),
+      storyIndex: clamp(Math.floor(d.storyIndex), 0, STORY_QUESTS.length),
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function saveProgressToStorage(state: StudentProgressState): boolean {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return false;
-    window.localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(state));
+    window.localStorage.setItem(SAVE_STORAGE_KEY, serializeVerifiedSave(state));
     return true;
   } catch {
     return false;
@@ -557,11 +1158,7 @@ export function loadProgressFromStorage(): StudentProgressState | null {
     if (typeof window === 'undefined' || !window.localStorage) return null;
     const raw = window.localStorage.getItem(SAVE_STORAGE_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as StudentProgressState;
-    if (!parsed || !parsed.profile || typeof parsed.cash !== 'number') {
-      return null;
-    }
-    return parsed;
+    return parseVerifiedSave(raw);
   } catch {
     return null;
   }
