@@ -4,10 +4,15 @@ import {
   createSchoolNpcs,
   getSchoolRoomNameAt,
   isSchoolPointSolid,
+  SCHOOL_COLS,
+  SCHOOL_HEIGHT_M,
+  SCHOOL_ROWS,
   SCHOOL_SPAWN,
+  SCHOOL_WIDTH_M,
   SCHOOL_ZONES,
 } from './schoolMap';
-import { isWorldPointSolid } from './manilaMap';
+import { isWorldPointSolid, TILE_SIZE } from './manilaMap';
+import { HUMAN_HEIGHT_M, TILE_M, VEHICLE_DIMENSIONS_M, WORLD_SCALE } from './scale3d';
 import {
   createInitialWorld,
   enterSchoolMap,
@@ -19,7 +24,23 @@ import {
 } from './worldEngine';
 import { createInitialProgress } from './simulation';
 
-test('3D School Campus spawn, all 5 interactive zones, and all 9 Campus NPCs sit on walkable floor', () => {
+test('true-to-human 3D scale calibrates 3.0m tiles, 1.70m human, taller Sarao Jeepney, and grand 168m x 138m school campus', () => {
+  assert.equal(WORLD_SCALE, 1 / 8);
+  assert.equal(TILE_M, 3.0);
+  assert.equal(HUMAN_HEIGHT_M, 1.7);
+  // Real Sarao Jeepney & UV Express must be noticeably taller than the 1.70m human student!
+  assert.ok(VEHICLE_DIMENSIONS_M.jeepney.height > HUMAN_HEIGHT_M + 0.5);
+  assert.ok(VEHICLE_DIMENSIONS_M.uv_express.height > HUMAN_HEIGHT_M + 0.3);
+  assert.ok(VEHICLE_DIMENSIONS_M.jeepney.length >= 5.5);
+
+  // Expanded Philippine University Campus dimensions
+  assert.equal(SCHOOL_COLS, 56);
+  assert.equal(SCHOOL_ROWS, 46);
+  assert.ok(SCHOOL_WIDTH_M >= 160, 'School campus width should be >= 160m');
+  assert.ok(SCHOOL_HEIGHT_M >= 130, 'School campus depth should be >= 130m');
+});
+
+test('3D School Campus spawn, all 5 interactive zones, basketball court, and all 11 Campus NPCs sit on walkable floor', () => {
   assert.equal(isSchoolPointSolid(SCHOOL_SPAWN.x, SCHOOL_SPAWN.y, 7), false);
 
   for (const zone of SCHOOL_ZONES) {
@@ -30,8 +51,14 @@ test('3D School Campus spawn, all 5 interactive zones, and all 9 Campus NPCs sit
     );
   }
 
+  // Verify basketball half-court center is walkable and labeled correctly!
+  const courtX = 48.5 * TILE_SIZE;
+  const courtY = 36.0 * TILE_SIZE;
+  assert.equal(isSchoolPointSolid(courtX, courtY, 7), false);
+  assert.equal(getSchoolRoomNameAt(courtX, courtY), 'Campus Basketball Court');
+
   const schoolNpcs = createSchoolNpcs();
-  assert.ok(schoolNpcs.length >= 8);
+  assert.ok(schoolNpcs.length >= 11);
   for (const npc of schoolNpcs) {
     assert.equal(
       isSchoolPointSolid(npc.x, npc.y, 7),

@@ -14,7 +14,6 @@ import {
   TILE_ROAD_HIGHWAY,
   TILE_SAND_WALK,
   TILE_SIDEWALK,
-  TILE_SIZE,
   TILE_TREE,
   TILE_WATER,
   WORLD_HEIGHT,
@@ -26,6 +25,7 @@ import { STORY_QUESTS } from './storyData';
 import { createManilaTexturePack, ManilaTexturePack } from './textures3d';
 import { buildSchoolCampus3D } from './schoolScene3d';
 import { getSchoolTileAt, isSchoolTileSolid, SCHOOL_ZONES } from './schoolMap';
+import { HUMAN_EYE_HEIGHT_M, TILE_M, WORLD_SCALE } from './scale3d';
 import {
   ActiveMapId,
   CameraMode,
@@ -37,10 +37,9 @@ import {
 } from './types';
 import { applyCameraSwipeDelta, WorldSimulation } from './worldEngine';
 
-export const WORLD_SCALE = 1 / 12; // 24px tile -> 2.0m in 3D world space
-const TILE_M = TILE_SIZE * WORLD_SCALE; // 2.0m
-const WORLD_W_M = WORLD_WIDTH * WORLD_SCALE; // 224m
-const WORLD_H_M = WORLD_HEIGHT * WORLD_SCALE; // 176m
+export { WORLD_SCALE };
+const WORLD_W_M = WORLD_WIDTH * WORLD_SCALE; // 336m
+const WORLD_H_M = WORLD_HEIGHT * WORLD_SCALE; // 264m
 const MAX_PARTICLES = 200;
 
 interface VehicleRig {
@@ -134,8 +133,8 @@ export class Manila3DScene {
   private readonly scratchTargetLook = new THREE.Vector3();
 
   // Camera state
-  private camPos = new THREE.Vector3(117, 5.2, 19);
-  private camLook = new THREE.Vector3(129, 1.8, 23);
+  private camPos = new THREE.Vector3(176, 5.2, 28);
+  private camLook = new THREE.Vector3(192, 1.7, 34);
   // Start facing East-Southeast down open España Blvd: frames Student, parked Sarao Jeepney & U-Belt Clocktower!
   private chaseYaw = 0.16;
   private lookPitch = 0.04; // vertical look tilt in radians
@@ -193,11 +192,11 @@ export class Manila3DScene {
     // Scene & Tropical Atmospheric Fog
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#7dd3fc');
-    this.scene.fog = new THREE.Fog('#93c5fd', 55, 195);
+    this.scene.fog = new THREE.Fog('#93c5fd', 85, 290);
 
     // Camera
     const aspect = (mountEl.clientWidth || window.innerWidth) / Math.max(1, mountEl.clientHeight || window.innerHeight);
-    this.camera = new THREE.PerspectiveCamera(48, aspect, 0.4, 340);
+    this.camera = new THREE.PerspectiveCamera(48, aspect, 0.35, 540);
     this.camera.position.copy(this.camPos);
 
     // PBR Environment Map (RoomEnvironment — zero external HDR network fetches)
@@ -215,13 +214,13 @@ export class Manila3DScene {
     this.scene.add(this.hemiLight);
 
     this.sunLight = new THREE.DirectionalLight('#fff5e0', 2.0);
-    this.sunLight.position.set(150, 75, 60);
+    this.sunLight.position.set(220, 110, 90);
     if (!this.isSoftwareGl) {
       this.sunLight.castShadow = true;
       this.sunLight.shadow.mapSize.set(1024, 1024);
       this.sunLight.shadow.camera.near = 10;
-      this.sunLight.shadow.camera.far = 210;
-      const d = 54;
+      this.sunLight.shadow.camera.far = 300;
+      const d = 76;
       this.sunLight.shadow.camera.left = -d;
       this.sunLight.shadow.camera.right = d;
       this.sunLight.shadow.camera.top = d;
@@ -352,8 +351,8 @@ export class Manila3DScene {
     // Extended Manila Bay Ocean plane stretching far into matching horizon fog (natural coastal perimeter!)
     const waterTex = this.textures.waterMap.clone();
     waterTex.needsUpdate = true;
-    waterTex.repeat.set(95, 95);
-    const waterGeo = new THREE.PlaneGeometry(720, 720);
+    waterTex.repeat.set(135, 135);
+    const waterGeo = new THREE.PlaneGeometry(1100, 1100);
     const waterMat = new THREE.MeshStandardMaterial({
       map: waterTex,
       color: '#0e7490',
@@ -362,7 +361,7 @@ export class Manila3DScene {
     });
     const water = new THREE.Mesh(waterGeo, waterMat);
     water.rotation.x = -Math.PI / 2;
-    water.position.set(WORLD_W_M * 0.25, -0.32, WORLD_H_M * 0.5);
+    water.position.set(WORLD_W_M * 0.25, -0.36, WORLD_H_M * 0.5);
     water.receiveShadow = !this.isSoftwareGl;
     this.manilaRoot.add(water);
     return water;
@@ -535,9 +534,9 @@ export class Manila3DScene {
 
     // Distant Metro Manila Hinterland Backdrop (soft green hills/suburbs East/North/South so world never ends in an abrupt cliff)
     const apronMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.95 });
-    const eastApron = new THREE.Mesh(new THREE.PlaneGeometry(240, 560), apronMat);
+    const eastApron = new THREE.Mesh(new THREE.PlaneGeometry(360, 840), apronMat);
     eastApron.rotation.x = -Math.PI / 2;
-    eastApron.position.set(WORLD_W_M + 118, -0.35, WORLD_H_M * 0.5);
+    eastApron.position.set(WORLD_W_M + 178, -0.4, WORLD_H_M * 0.5);
     this.manilaRoot.add(eastApron);
 
     // Instanced Filler Urban Manila Skyline Buildings
@@ -578,13 +577,13 @@ export class Manila3DScene {
     const yellowDashes = dashes.filter((d) => d[3]);
     const whiteDashes = dashes.filter((d) => !d[3]);
 
-    const dashGeo = new THREE.BoxGeometry(2.6, 0.03, 0.24);
+    const dashGeo = new THREE.BoxGeometry(3.8, 0.04, 0.34);
     const makeDashInst = (arr: typeof dashes, color: string) => {
       if (arr.length === 0) return;
       const mat = new THREE.MeshBasicMaterial({ color });
       const inst = new THREE.InstancedMesh(dashGeo, mat, arr.length);
       arr.forEach((d, idx) => {
-        this.dummy.position.set(d[0], 0.02, d[1]);
+        this.dummy.position.set(d[0], 0.025, d[1]);
         this.dummy.rotation.set(0, d[2] ? 0 : Math.PI / 2, 0);
         this.dummy.scale.set(1, 1, 1);
         this.dummy.updateMatrix();
@@ -599,29 +598,29 @@ export class Manila3DScene {
   }
 
   private buildFillerBuildings(): void {
-    // Matches fillerBlocks in manilaMap.ts with varied architectural Manila heights & styles
+    // Matches fillerBlocks in manilaMap.ts with true-to-human architectural Manila heights (3.6m per story!)
     const blocks: Array<[number, number, number, number, number, boolean, string]> = [
       // [tileX, tileY, w, h, heightM, isGlassTower, tint]
-      [45, 5, 5, 4, 8.5, false, '#e5d8c5'],
-      [52, 5, 5, 4, 10.0, false, '#d8ccb8'],
-      [68, 5, 6, 4, 9.2, false, '#e0d3be'],
-      [76, 5, 6, 4, 11.5, false, '#cbd5e1'],
-      [17, 5, 8, 6, 8.0, false, '#f2d9b8'],
-      [66, 18, 6, 5, 11.0, false, '#d9cfc1'],
-      [19, 68, 7, 5, 9.5, false, '#e2d7c5'],
-      [28, 68, 6, 5, 11.5, false, '#d6dee8'],
-      [44, 46, 8, 5, 13.0, false, '#d9d3c7'],
-      [54, 46, 8, 5, 15.0, false, '#cbd5e1'],
+      [45, 5, 5, 4, 12.5, false, '#e5d8c5'],
+      [52, 5, 5, 4, 15.0, false, '#d8ccb8'],
+      [68, 5, 6, 4, 13.8, false, '#e0d3be'],
+      [76, 5, 6, 4, 17.5, false, '#cbd5e1'],
+      [17, 5, 8, 6, 12.0, false, '#f2d9b8'],
+      [66, 18, 6, 5, 16.5, false, '#d9cfc1'],
+      [19, 68, 7, 5, 14.5, false, '#e2d7c5'],
+      [28, 68, 6, 5, 17.0, false, '#d6dee8'],
+      [44, 46, 8, 5, 19.5, false, '#d9d3c7'],
+      [54, 46, 8, 5, 22.5, false, '#cbd5e1'],
       // Makati glass skyscrapers
-      [54, 58, 8, 8, 28.0, true, '#bae6fd'],
-      [79, 58, 4, 9, 32.0, true, '#93c5fd'],
-      [68, 78, 12, 6, 24.0, true, '#e0f2fe'],
-      [44, 78, 14, 6, 17.0, false, '#cbd5e1'],
+      [54, 58, 8, 8, 42.0, true, '#bae6fd'],
+      [79, 58, 4, 9, 48.0, true, '#93c5fd'],
+      [68, 78, 12, 6, 36.0, true, '#e0f2fe'],
+      [44, 78, 14, 6, 25.5, false, '#cbd5e1'],
       // Ortigas towers
-      [94, 32, 10, 8, 26.0, true, '#bfdbfe'],
-      [94, 43, 10, 7, 22.0, true, '#bae6fd'],
+      [94, 32, 10, 8, 39.0, true, '#bfdbfe'],
+      [94, 43, 10, 7, 33.0, true, '#bae6fd'],
       // BGC modern mid-highrises
-      [96, 78, 10, 6, 20.0, true, '#e0f2fe'],
+      [96, 78, 10, 6, 30.0, true, '#e0f2fe'],
     ];
 
     const concreteMat = new THREE.MeshStandardMaterial({
@@ -703,217 +702,215 @@ export class Manila3DScene {
     });
 
     if (lm.id === 'ubelt_campus') {
-      // Grand Historic U-Belt State University (4-wing courtyard + iconic central clocktower visible from spawn!)
-      const mainH = 9.5;
-      const base = new THREE.Mesh(new THREE.BoxGeometry(wM - 0.6, mainH, dM - 0.6), wallMat);
+      // Grand Historic U-Belt State University (True-to-life 3-story 14.5m main building + 34m central clocktower!)
+      const mainH = 14.2;
+      const base = new THREE.Mesh(new THREE.BoxGeometry(wM - 0.8, mainH, dM - 0.8), wallMat);
       base.position.y = mainH * 0.5;
       base.castShadow = !this.isSoftwareGl;
       base.receiveShadow = !this.isSoftwareGl;
       group.add(base);
 
       // Crimson pitched/terraced roof deck
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(wM + 0.2, 1.1, dM + 0.2), roofMat);
-      roof.position.y = mainH + 0.55;
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(wM + 0.4, 1.5, dM + 0.4), roofMat);
+      roof.position.y = mainH + 0.75;
       group.add(roof);
 
       // Iconic Tall Central University Clocktower (Hero Spawn Sightline Landmark!)
-      const tower = new THREE.Mesh(new THREE.BoxGeometry(5.2, 12.5, 5.2), wallMat);
-      tower.position.set(0, mainH + 6.2, -dM * 0.14);
+      const tower = new THREE.Mesh(new THREE.BoxGeometry(7.2, 18.0, 7.2), wallMat);
+      tower.position.set(0, mainH + 9.0, -dM * 0.14);
       tower.castShadow = !this.isSoftwareGl;
       group.add(tower);
 
-      const towerCap = new THREE.Mesh(new THREE.ConeGeometry(4.2, 4.6, 4), roofMat);
+      const towerCap = new THREE.Mesh(new THREE.ConeGeometry(5.8, 6.6, 4), roofMat);
       towerCap.rotation.y = Math.PI / 4;
-      towerCap.position.set(0, mainH + 14.6, -dM * 0.14);
+      towerCap.position.set(0, mainH + 21.0, -dM * 0.14);
       group.add(towerCap);
 
       // Glowing Clock Faces (North & South)
-      const clockGeo = new THREE.CylinderGeometry(1.35, 1.35, 0.25, 12);
+      const clockGeo = new THREE.CylinderGeometry(1.9, 1.9, 0.35, 12);
       clockGeo.rotateX(Math.PI / 2);
       const clockN = new THREE.Mesh(clockGeo, goldMat);
-      clockN.position.set(0, mainH + 9.8, -dM * 0.14 - 2.62);
+      clockN.position.set(0, mainH + 14.2, -dM * 0.14 - 3.65);
       group.add(clockN);
       const clockS = new THREE.Mesh(clockGeo, goldMat);
-      clockS.position.set(0, mainH + 9.8, -dM * 0.14 + 2.62);
+      clockS.position.set(0, mainH + 14.2, -dM * 0.14 + 3.65);
       group.add(clockS);
 
-      // Entrance Classical Pillars along España side (North edge -Z)
+      // Grand Neoclassical Entrance Portico Columns along España side (North edge -Z)
       for (let i = -3; i <= 3; i++) {
-        const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 6.2, 8), trimMat);
-        pillar.position.set(i * 2.2, 3.1, -dM * 0.5 - 0.15);
+        const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.52, 9.2, 8), trimMat);
+        pillar.position.set(i * 3.2, 4.6, -dM * 0.5 - 0.25);
         group.add(pillar);
       }
-      const archBanner = new THREE.Mesh(new THREE.BoxGeometry(15.5, 1.4, 0.9), roofMat);
-      archBanner.position.set(0, 6.6, -dM * 0.5 - 0.15);
+      const archBanner = new THREE.Mesh(new THREE.BoxGeometry(22.5, 2.0, 1.3), roofMat);
+      archBanner.position.set(0, 9.8, -dM * 0.5 - 0.25);
       group.add(archBanner);
     } else if (lm.id === 'sampaloc_dorm') {
-      // Aling Nena's 3-Story Sampaloc Bedspace with corrugated roof, balcony & blue overhead water tank!
-      const h = 7.4;
-      const body = new THREE.Mesh(new THREE.BoxGeometry(wM - 0.5, h, dM - 0.5), wallMat);
+      // Aling Nena's 3-Story Sampaloc Bedspace (true 11.4m height, balcony & overhead blue water tank!)
+      const h = 11.4;
+      const body = new THREE.Mesh(new THREE.BoxGeometry(wM - 0.6, h, dM - 0.6), wallMat);
       body.position.y = h * 0.5;
       body.castShadow = !this.isSoftwareGl;
       body.receiveShadow = !this.isSoftwareGl;
       group.add(body);
 
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(wM + 0.4, 0.8, dM + 0.4), roofMat);
-      roof.position.y = h + 0.4;
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(wM + 0.5, 1.0, dM + 0.5), roofMat);
+      roof.position.y = h + 0.5;
       group.add(roof);
 
-      // Street-facing balcony + awning
-      const balcony = new THREE.Mesh(new THREE.BoxGeometry(wM * 0.72, 0.4, 1.4), trimMat);
-      balcony.position.set(0, 3.8, dM * 0.5 + 0.35);
+      // Street-facing 2nd-floor balcony + awning
+      const balcony = new THREE.Mesh(new THREE.BoxGeometry(wM * 0.72, 0.5, 2.1), trimMat);
+      balcony.position.set(0, 5.4, dM * 0.5 + 0.55);
       group.add(balcony);
 
       // Classic Philippine rooftop blue water drum tank
       const tankMat = new THREE.MeshStandardMaterial({ color: '#0284c7', roughness: 0.4, metalness: 0.1 });
-      const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 2.0, 10), tankMat);
-      tank.position.set(wM * 0.25, h + 1.8, -dM * 0.15);
+      const tank = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.3, 2.8, 10), tankMat);
+      tank.position.set(wM * 0.25, h + 2.4, -dM * 0.15);
       group.add(tank);
     } else if (lm.id === 'makati_bpo') {
-      // Makati CBD Twin Glass Skyscrapers + Glowing 'H' Helipad!
+      // Makati CBD Twin Glass Skyscrapers (52m & 40m!) + Glowing 'H' Helipad!
       const glassMat = new THREE.MeshStandardMaterial({
         map: this.textures.glassTowerMap,
         color: '#bae6fd',
         roughness: 0.18,
         metalness: 0.72,
       });
-      const towerA = new THREE.Mesh(new THREE.BoxGeometry(wM * 0.52, 34, dM * 0.75), glassMat);
-      towerA.position.set(-wM * 0.2, 17, 0);
+      const towerA = new THREE.Mesh(new THREE.BoxGeometry(wM * 0.52, 52, dM * 0.75), glassMat);
+      towerA.position.set(-wM * 0.2, 26, 0);
       towerA.castShadow = !this.isSoftwareGl;
       group.add(towerA);
 
-      const towerB = new THREE.Mesh(new THREE.BoxGeometry(wM * 0.4, 26, dM * 0.65), glassMat);
-      towerB.position.set(wM * 0.26, 13, 0.8);
+      const towerB = new THREE.Mesh(new THREE.BoxGeometry(wM * 0.4, 40, dM * 0.65), glassMat);
+      towerB.position.set(wM * 0.26, 20, 1.2);
       towerB.castShadow = !this.isSoftwareGl;
       group.add(towerB);
 
       // Rooftop Helipad Pad & Beacon Spire
-      const pad = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.2, 0.3, 12), trimMat);
-      pad.position.set(-wM * 0.2, 34.2, 0);
+      const pad = new THREE.Mesh(new THREE.CylinderGeometry(4.6, 4.6, 0.45, 12), trimMat);
+      pad.position.set(-wM * 0.2, 52.3, 0);
       group.add(pad);
-      const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.32, 7.5, 6), goldMat);
-      spire.position.set(wM * 0.26, 29.5, 0.8);
+      const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.44, 11.0, 6), goldMat);
+      spire.position.set(wM * 0.26, 45.5, 1.2);
       group.add(spire);
     } else if (lm.id === 'luneta_park') {
-      // Iconic Rizal Monument Obelisk & Flagpole!
-      const plinth = new THREE.Mesh(new THREE.BoxGeometry(5.6, 1.4, 5.6), trimMat);
-      plinth.position.y = 0.7;
+      // Iconic Rizal Monument Obelisk & Giant Flagpole!
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(8.2, 2.0, 8.2), trimMat);
+      plinth.position.y = 1.0;
       group.add(plinth);
-      const pedestal = new THREE.Mesh(new THREE.BoxGeometry(3.2, 3.0, 3.2), wallMat);
-      pedestal.position.y = 2.9;
+      const pedestal = new THREE.Mesh(new THREE.BoxGeometry(4.6, 4.4, 4.6), wallMat);
+      pedestal.position.y = 4.2;
       group.add(pedestal);
-      const obelisk = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 1.15, 13.5, 4), trimMat);
+      const obelisk = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 1.65, 20.0, 4), trimMat);
       obelisk.rotation.y = Math.PI / 4;
-      obelisk.position.y = 11.0;
+      obelisk.position.y = 16.2;
       obelisk.castShadow = !this.isSoftwareGl;
       group.add(obelisk);
       // Giant Philippine Flagpole beside monument
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 18, 6), trimMat);
-      pole.position.set(-5.8, 9, 0);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 26, 6), trimMat);
+      pole.position.set(-8.5, 13, 0);
       group.add(pole);
       const flagBlue = new THREE.Mesh(
-        new THREE.BoxGeometry(3.4, 1.0, 0.12),
+        new THREE.BoxGeometry(5.0, 1.4, 0.16),
         new THREE.MeshStandardMaterial({ color: '#1d4ed8', roughness: 0.7 })
       );
-      flagBlue.position.set(-4.1, 17.2, 0);
+      flagBlue.position.set(-6.0, 24.8, 0);
       group.add(flagBlue);
       const flagRed = new THREE.Mesh(
-        new THREE.BoxGeometry(3.4, 1.0, 0.12),
+        new THREE.BoxGeometry(5.0, 1.4, 0.16),
         new THREE.MeshStandardMaterial({ color: '#dc2626', roughness: 0.7 })
       );
-      flagRed.position.set(-4.1, 16.2, 0);
+      flagRed.position.set(-6.0, 23.4, 0);
       group.add(flagRed);
     } else if (lm.id === 'baywalk_sunset') {
       // Open Manila Baywalk Promenade with Fishball Kiosk & Seawall Benches
       const kioskMat = new THREE.MeshStandardMaterial({ color: '#f59e0b', roughness: 0.6 });
-      const kiosk = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.2, 4.0), kioskMat);
-      kiosk.position.set(0, 1.1, 0);
+      const kiosk = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.8, 5.4), kioskMat);
+      kiosk.position.set(0, 1.4, 0);
       group.add(kiosk);
-      const awning = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.35, 4.8), roofMat);
-      awning.position.set(0, 2.4, 0);
+      const awning = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.45, 6.4), roofMat);
+      awning.position.set(0, 3.05, 0);
       group.add(awning);
     } else if (lm.id === 'quiapo_hub') {
       // Quiapo Basilica inspired Cream Baroque Facade + Twin Bell Towers + Dome
-      const body = new THREE.Mesh(new THREE.BoxGeometry(wM - 0.5, 9.5, dM - 0.5), wallMat);
-      body.position.y = 4.75;
+      const body = new THREE.Mesh(new THREE.BoxGeometry(wM - 0.6, 14.5, dM - 0.6), wallMat);
+      body.position.y = 7.25;
       body.castShadow = !this.isSoftwareGl;
       group.add(body);
       for (const sx of [-wM * 0.32, wM * 0.32]) {
-        const belfry = new THREE.Mesh(new THREE.BoxGeometry(2.6, 5.5, 2.6), wallMat);
-        belfry.position.set(sx, 12.0, dM * 0.25);
+        const belfry = new THREE.Mesh(new THREE.BoxGeometry(3.8, 8.2, 3.8), wallMat);
+        belfry.position.set(sx, 18.2, dM * 0.25);
         group.add(belfry);
-        const cap = new THREE.Mesh(new THREE.SphereGeometry(1.5, 8, 6), roofMat);
-        cap.position.set(sx, 15.0, dM * 0.25);
+        const cap = new THREE.Mesh(new THREE.SphereGeometry(2.2, 8, 6), roofMat);
+        cap.position.set(sx, 22.8, dM * 0.25);
         group.add(cap);
       }
-      const dome = new THREE.Mesh(new THREE.SphereGeometry(3.2, 10, 8), roofMat);
-      dome.position.set(0, 10.6, -dM * 0.15);
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(4.6, 10, 8), roofMat);
+      dome.position.set(0, 16.0, -dM * 0.15);
       group.add(dome);
     } else if (lm.id === 'divisoria_market') {
       // Divisoria Bustling Market Hall + Vibrant Striped Street Stalls
-      const hall = new THREE.Mesh(new THREE.BoxGeometry(wM - 0.6, 7.2, dM - 0.6), wallMat);
-      hall.position.y = 3.6;
+      const hall = new THREE.Mesh(new THREE.BoxGeometry(wM - 0.8, 10.8, dM - 0.8), wallMat);
+      hall.position.y = 5.4;
       hall.castShadow = !this.isSoftwareGl;
       group.add(hall);
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(wM + 0.3, 1.0, dM + 0.3), roofMat);
-      roof.position.y = 7.7;
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(wM + 0.4, 1.3, dM + 0.4), roofMat);
+      roof.position.y = 11.4;
       group.add(roof);
       const stallColors = ['#ef4444', '#f59e0b', '#22c55e', '#3b82f6'];
       for (let i = 0; i < 4; i++) {
         const awning = new THREE.Mesh(
-          new THREE.BoxGeometry(3.4, 0.3, 1.8),
+          new THREE.BoxGeometry(4.8, 0.36, 2.5),
           new THREE.MeshStandardMaterial({ color: stallColors[i], roughness: 0.7 })
         );
-        awning.position.set(-wM * 0.34 + i * (wM * 0.23), 2.5, dM * 0.5 + 0.6);
+        awning.position.set(-wM * 0.34 + i * (wM * 0.23), 3.3, dM * 0.5 + 0.9);
         group.add(awning);
       }
     } else if (lm.id === 'intramuros_cafe') {
-      // Intramuros Walled City Heritage Bastion & Spanish-era Archway
+      // Intramuros Walled City Heritage Bastion & Spanish-era Watchtower
       const stoneMat = new THREE.MeshStandardMaterial({ color: '#b5a385', roughness: 0.9 });
-      const fort = new THREE.Mesh(new THREE.BoxGeometry(wM - 0.4, 6.4, dM - 0.4), stoneMat);
-      fort.position.y = 3.2;
+      const fort = new THREE.Mesh(new THREE.BoxGeometry(wM - 0.6, 9.5, dM - 0.6), stoneMat);
+      fort.position.y = 4.75;
       fort.castShadow = !this.isSoftwareGl;
       group.add(fort);
-      // Crenellations / Watchtower
-      const watch = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 2.2, 8.8, 8), stoneMat);
-      watch.position.set(-wM * 0.4, 4.4, dM * 0.38);
+      const watch = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 3.0, 13.0, 8), stoneMat);
+      watch.position.set(-wM * 0.4, 6.5, dM * 0.38);
       group.add(watch);
-      const turretCap = new THREE.Mesh(new THREE.ConeGeometry(2.2, 2.4, 8), roofMat);
-      turretCap.position.set(-wM * 0.4, 9.8, dM * 0.38);
+      const turretCap = new THREE.Mesh(new THREE.ConeGeometry(3.0, 3.4, 8), roofMat);
+      turretCap.position.set(-wM * 0.4, 14.5, dM * 0.38);
       group.add(turretCap);
     } else if (lm.id === 'up_katipunan') {
       // UP Diliman Palma/Quezon Hall Colonnade & Oblation Plaza
-      const hall = new THREE.Mesh(new THREE.BoxGeometry(wM - 0.8, 8.8, dM * 0.72), wallMat);
-      hall.position.set(0, 4.4, -dM * 0.12);
+      const hall = new THREE.Mesh(new THREE.BoxGeometry(wM - 1.0, 13.2, dM * 0.72), wallMat);
+      hall.position.set(0, 6.6, -dM * 0.12);
       hall.castShadow = !this.isSoftwareGl;
       group.add(hall);
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(wM, 1.1, dM * 0.78), roofMat);
-      roof.position.set(0, 9.3, -dM * 0.12);
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(wM, 1.5, dM * 0.78), roofMat);
+      roof.position.set(0, 13.9, -dM * 0.12);
       group.add(roof);
       for (let i = -3; i <= 3; i++) {
-        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.4, 8.2, 8), trimMat);
-        col.position.set(i * 2.8, 4.1, dM * 0.28);
+        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.56, 12.2, 8), trimMat);
+        col.position.set(i * 4.2, 6.1, dM * 0.28);
         group.add(col);
       }
-      const oblationPed = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.6, 2.4, 8), trimMat);
-      oblationPed.position.set(0, 1.2, dM * 0.46);
+      const oblationPed = new THREE.Mesh(new THREE.CylinderGeometry(1.7, 2.2, 3.4, 8), trimMat);
+      oblationPed.position.set(0, 1.7, dM * 0.46);
       group.add(oblationPed);
     } else {
       // Detailed multi-story commercial / transit / medical / BGC buildings
-      const h = lm.id === 'bgc_cafe' ? 14.5 : lm.id === 'pgh_taft' ? 11.5 : 9.2;
-      const body = new THREE.Mesh(new THREE.BoxGeometry(wM - 0.5, h, dM - 0.5), wallMat);
+      const h = lm.id === 'bgc_cafe' ? 22.0 : lm.id === 'pgh_taft' ? 17.5 : 13.8;
+      const body = new THREE.Mesh(new THREE.BoxGeometry(wM - 0.6, h, dM - 0.6), wallMat);
       body.position.y = h * 0.5;
       body.castShadow = !this.isSoftwareGl;
       body.receiveShadow = !this.isSoftwareGl;
       group.add(body);
 
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(wM + 0.3, 0.9, dM + 0.3), roofMat);
-      roof.position.y = h + 0.45;
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(wM + 0.4, 1.2, dM + 0.4), roofMat);
+      roof.position.y = h + 0.6;
       group.add(roof);
 
-      // Rooftop neon-accented sign billboard
-      const sign = new THREE.Mesh(new THREE.BoxGeometry(wM * 0.6, 1.6, 0.5), goldMat);
-      sign.position.set(0, h + 1.6, 0);
+      const sign = new THREE.Mesh(new THREE.BoxGeometry(wM * 0.6, 2.2, 0.7), goldMat);
+      sign.position.set(0, h + 2.3, 0);
       group.add(sign);
     }
 
@@ -929,18 +926,18 @@ export class Manila3DScene {
         ? '#f472b6'
         : '#fb923c';
     const pad = new THREE.Mesh(
-      new THREE.RingGeometry(0.95, 1.35, 16),
+      new THREE.RingGeometry(1.3, 1.9, 18),
       new THREE.MeshBasicMaterial({ color: padColor, side: THREE.DoubleSide })
     );
     pad.rotation.x = -Math.PI / 2;
-    pad.position.set(lm.interactX * WORLD_SCALE, 0.05, lm.interactY * WORLD_SCALE);
+    pad.position.set(lm.interactX * WORLD_SCALE, 0.06, lm.interactY * WORLD_SCALE);
     this.manilaRoot.add(pad);
 
     this.manilaRoot.add(group);
   }
 
   private buildElevatedLrtViaduct(): void {
-    // Elevated LRT-1 Concrete Guideway along Taft Ave (tile x = 37.5 -> 75.0m, tile y = 16..82 -> z = 32..164m)
+    // Elevated LRT-1 Concrete Guideway along Taft Ave (6.8m clear height above road!)
     const xM = 37.5 * TILE_M;
     const startZ = 16 * TILE_M;
     const endZ = 82 * TILE_M;
@@ -950,34 +947,34 @@ export class Manila3DScene {
     const railMat = new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.4, metalness: 0.65 });
 
     // Overhead deck slab
-    const deck = new THREE.Mesh(new THREE.BoxGeometry(2.9, 0.75, length), concreteMat);
-    deck.position.set(xM, 4.7, (startZ + endZ) * 0.5);
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.0, length), concreteMat);
+    deck.position.set(xM, 6.8, (startZ + endZ) * 0.5);
     deck.castShadow = !this.isSoftwareGl;
     deck.receiveShadow = !this.isSoftwareGl;
     this.manilaRoot.add(deck);
 
     // Side safety parapets + steel tracks
-    for (const sx of [-1.35, 1.35]) {
-      const parapet = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.65, length), concreteMat);
-      parapet.position.set(xM + sx, 5.2, (startZ + endZ) * 0.5);
+    for (const sx of [-1.95, 1.95]) {
+      const parapet = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.9, length), concreteMat);
+      parapet.position.set(xM + sx, 7.45, (startZ + endZ) * 0.5);
       this.manilaRoot.add(parapet);
     }
-    for (const rx of [-0.55, 0.55]) {
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.12, length), railMat);
-      rail.position.set(xM + rx, 5.12, (startZ + endZ) * 0.5);
+    for (const rx of [-0.75, 0.75]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.16, length), railMat);
+      rail.position.set(xM + rx, 7.36, (startZ + endZ) * 0.5);
       this.manilaRoot.add(rail);
     }
 
-    // Concrete T-Piers spaced every 4 tiles (8m) — instanced!
+    // Concrete T-Piers spaced every 4 tiles (12m) — instanced!
     const pierZ: number[] = [];
     for (let ty = 16; ty <= 82; ty += 4) {
       pierZ.push(ty * TILE_M);
     }
-    const pierGeo = new THREE.BoxGeometry(1.1, 4.5, 1.1);
+    const pierGeo = new THREE.BoxGeometry(1.45, 6.6, 1.45);
     const pierInst = new THREE.InstancedMesh(pierGeo, concreteMat, pierZ.length);
     pierInst.castShadow = !this.isSoftwareGl;
     pierZ.forEach((pz, i) => {
-      this.dummy.position.set(xM, 2.25, pz);
+      this.dummy.position.set(xM, 3.3, pz);
       this.dummy.rotation.set(0, 0, 0);
       this.dummy.scale.set(1, 1, 1);
       this.dummy.updateMatrix();
@@ -1002,38 +999,38 @@ export class Manila3DScene {
 
     for (let c = -1; c <= 1; c++) {
       const car = new THREE.Group();
-      car.position.set(0, 0, c * 5.6);
+      car.position.set(0, 0, c * 8.4);
 
-      const body = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.9, 5.1), carMat);
-      body.position.y = 1.05;
+      const body = new THREE.Mesh(new THREE.BoxGeometry(2.85, 2.85, 7.8), carMat);
+      body.position.y = 1.5;
       body.castShadow = !this.isSoftwareGl;
       car.add(body);
 
-      const yellowBand = new THREE.Mesh(new THREE.BoxGeometry(2.16, 0.35, 5.14), stripeMat);
-      yellowBand.position.y = 0.55;
+      const yellowBand = new THREE.Mesh(new THREE.BoxGeometry(2.92, 0.48, 7.85), stripeMat);
+      yellowBand.position.y = 0.78;
       car.add(yellowBand);
 
-      const greenBand = new THREE.Mesh(new THREE.BoxGeometry(2.16, 0.2, 5.14), greenStripeMat);
-      greenBand.position.y = 0.86;
+      const greenBand = new THREE.Mesh(new THREE.BoxGeometry(2.92, 0.28, 7.85), greenStripeMat);
+      greenBand.position.y = 1.24;
       car.add(greenBand);
 
-      const winBand = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.65, 4.4), winMat);
-      winBand.position.y = 1.4;
+      const winBand = new THREE.Mesh(new THREE.BoxGeometry(2.9, 0.96, 6.8), winMat);
+      winBand.position.y = 2.02;
       car.add(winBand);
 
       group.add(car);
     }
 
-    group.position.set(37.5 * TILE_M, 5.15, 22 * TILE_M);
+    group.position.set(37.5 * TILE_M, 7.42, 22 * TILE_M);
     return group;
   }
 
   private buildTrees(treeTiles: Array<[number, number, boolean]>): void {
     if (treeTiles.length === 0) return;
 
-    const trunkGeo = new THREE.CylinderGeometry(0.22, 0.36, 3.6, 6);
+    const trunkGeo = new THREE.CylinderGeometry(0.32, 0.52, 5.4, 6);
     const trunkMat = new THREE.MeshStandardMaterial({ color: '#78350f', roughness: 0.92 });
-    const crownGeo = new THREE.DodecahedronGeometry(1.85, 0);
+    const crownGeo = new THREE.DodecahedronGeometry(2.75, 0);
     const palmMat = new THREE.MeshStandardMaterial({ color: '#15803d', roughness: 0.82 });
     const acaciaMat = new THREE.MeshStandardMaterial({ color: '#166534', roughness: 0.85 });
 
@@ -1046,9 +1043,9 @@ export class Manila3DScene {
     treeTiles.forEach(([tx, ty, isPalm], idx) => {
       const x = (tx + 0.5) * TILE_M;
       const z = (ty + 0.5) * TILE_M;
-      this.dummy.position.set(x, isPalm ? 2.2 : 1.7, z);
+      this.dummy.position.set(x, isPalm ? 3.5 : 2.6, z);
       this.dummy.rotation.set(0, (tx * 3 + ty) * 0.7, isPalm ? 0.1 : 0);
-      this.dummy.scale.set(1, isPalm ? 1.35 : 0.95, 1);
+      this.dummy.scale.set(1, isPalm ? 1.38 : 0.96, 1);
       this.dummy.updateMatrix();
       trunks.setMatrixAt(idx, this.dummy.matrix);
     });
@@ -1060,9 +1057,9 @@ export class Manila3DScene {
       const palmCrowns = new THREE.InstancedMesh(crownGeo, palmMat, palms.length);
       palmCrowns.castShadow = !this.isSoftwareGl;
       palms.forEach(([tx, ty], i) => {
-        this.dummy.position.set((tx + 0.5) * TILE_M, 4.7, (ty + 0.5) * TILE_M);
+        this.dummy.position.set((tx + 0.5) * TILE_M, 7.6, (ty + 0.5) * TILE_M);
         this.dummy.rotation.set(0, i * 1.1, 0);
-        this.dummy.scale.set(1.2, 0.55, 1.2);
+        this.dummy.scale.set(1.25, 0.52, 1.25);
         this.dummy.updateMatrix();
         palmCrowns.setMatrixAt(i, this.dummy.matrix);
       });
@@ -1075,9 +1072,9 @@ export class Manila3DScene {
       const acaciaCrowns = new THREE.InstancedMesh(crownGeo, acaciaMat, acacias.length);
       acaciaCrowns.castShadow = !this.isSoftwareGl;
       acacias.forEach(([tx, ty], i) => {
-        this.dummy.position.set((tx + 0.5) * TILE_M, 3.8, (ty + 0.5) * TILE_M);
+        this.dummy.position.set((tx + 0.5) * TILE_M, 6.2, (ty + 0.5) * TILE_M);
         this.dummy.rotation.set(0, i * 0.9, 0);
-        this.dummy.scale.set(1.45, 0.85, 1.45);
+        this.dummy.scale.set(1.5, 0.85, 1.5);
         this.dummy.updateMatrix();
         acaciaCrowns.setMatrixAt(i, this.dummy.matrix);
       });
@@ -1095,21 +1092,22 @@ export class Manila3DScene {
     for (let ty = 12; ty <= 78; ty += 10) spots.push([12.6 * TILE_M, ty * TILE_M]);
     for (let ty = 10; ty <= 78; ty += 11) spots.push([84.4 * TILE_M, ty * TILE_M]);
 
-    const poleGeo = new THREE.CylinderGeometry(0.09, 0.14, 4.4, 6);
+    // Real Manila avenue streetlamps (~6.8m tall!)
+    const poleGeo = new THREE.CylinderGeometry(0.11, 0.18, 6.8, 6);
     const poleMat = new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.5, metalness: 0.6 });
-    const bulbGeo = new THREE.BoxGeometry(0.55, 0.25, 0.35);
+    const bulbGeo = new THREE.BoxGeometry(0.85, 0.32, 0.48);
 
     const poles = new THREE.InstancedMesh(poleGeo, poleMat, spots.length);
     const bulbs = new THREE.InstancedMesh(bulbGeo, this.streetlampBulbMat, spots.length);
 
     spots.forEach(([x, z], idx) => {
-      this.dummy.position.set(x, 2.2, z);
+      this.dummy.position.set(x, 3.4, z);
       this.dummy.rotation.set(0, 0, 0);
       this.dummy.scale.set(1, 1, 1);
       this.dummy.updateMatrix();
       poles.setMatrixAt(idx, this.dummy.matrix);
 
-      this.dummy.position.set(x, 4.45, z);
+      this.dummy.position.set(x, 6.85, z);
       this.dummy.updateMatrix();
       bulbs.setMatrixAt(idx, this.dummy.matrix);
     });
@@ -1127,15 +1125,15 @@ export class Manila3DScene {
   ): { group: THREE.Group; ring: THREE.Mesh; beam: THREE.Mesh } {
     const group = new THREE.Group();
     const ring = new THREE.Mesh(
-      new THREE.TorusGeometry(1.45, 0.18, 8, 24),
+      new THREE.TorusGeometry(1.9, 0.22, 8, 24),
       new THREE.MeshBasicMaterial({ color: ringColor })
     );
     ring.rotation.x = Math.PI / 2;
-    ring.position.y = 0.25;
+    ring.position.y = 0.28;
     group.add(ring);
 
     const beam = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.55, 1.25, 22, 12, 1, true),
+      new THREE.CylinderGeometry(0.75, 1.65, 32, 12, 1, true),
       new THREE.MeshBasicMaterial({
         color: beamColor,
         transparent: true,
@@ -1144,13 +1142,14 @@ export class Manila3DScene {
         depthWrite: false,
       })
     );
-    beam.position.y = 11;
+    beam.position.y = 16;
     group.add(beam);
 
     return { group, ring, beam };
   }
 
   private buildStudentRig(): StudentRig {
+    // True-to-human 1.70m Filipino university student proportions
     const root = new THREE.Group();
     const bodyGroup = new THREE.Group();
     root.add(bodyGroup);
@@ -1165,7 +1164,7 @@ export class Manila3DScene {
 
     // Grounded Contact Shadow
     const contactShadow = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.4, 1.4),
+      new THREE.PlaneGeometry(1.15, 1.15),
       new THREE.MeshBasicMaterial({
         map: this.textures.contactShadowMap,
         transparent: true,
@@ -1176,64 +1175,64 @@ export class Manila3DScene {
     contactShadow.position.y = 0.04;
     root.add(contactShadow);
 
-    // Legs (pivoted at hips)
-    const legGeo = new THREE.BoxGeometry(0.24, 0.58, 0.26);
-    legGeo.translate(0, -0.29, 0);
+    // Legs (pivoted at hips, y = 0.64m -> feet at y = 0.00m)
+    const legGeo = new THREE.BoxGeometry(0.18, 0.56, 0.2);
+    legGeo.translate(0, -0.28, 0);
     const leftLeg = new THREE.Mesh(legGeo, pantsMat);
-    leftLeg.position.set(0, 0.64, -0.15);
+    leftLeg.position.set(0, 0.64, -0.12);
     leftLeg.castShadow = !this.isSoftwareGl;
     const rightLeg = new THREE.Mesh(legGeo, pantsMat);
-    rightLeg.position.set(0, 0.64, 0.15);
+    rightLeg.position.set(0, 0.64, 0.12);
     rightLeg.castShadow = !this.isSoftwareGl;
-    // Sneakers on feet
-    const shoeGeo = new THREE.BoxGeometry(0.34, 0.14, 0.26);
+
+    const shoeGeo = new THREE.BoxGeometry(0.28, 0.12, 0.2);
     const leftShoe = new THREE.Mesh(shoeGeo, shoeMat);
-    leftShoe.position.set(0.05, -0.56, 0);
+    leftShoe.position.set(0.04, -0.58, 0);
     leftLeg.add(leftShoe);
     const rightShoe = new THREE.Mesh(shoeGeo, shoeMat);
-    rightShoe.position.set(0.05, -0.56, 0);
+    rightShoe.position.set(0.04, -0.58, 0);
     rightLeg.add(rightShoe);
 
     bodyGroup.add(leftLeg, rightLeg);
 
-    // Torso (school uniform / polo) + Collar + Student Backpack
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.68, 0.56), torsoMat);
-    torso.position.set(0, 0.98, 0);
+    // Torso (school uniform / polo) + Student Backpack
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.56, 0.46), torsoMat);
+    torso.position.set(0, 0.92, 0);
     torso.castShadow = !this.isSoftwareGl;
     bodyGroup.add(torso);
 
-    const backpack = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.52, 0.44), bagMat);
-    backpack.position.set(-0.28, 1.0, 0);
+    const backpack = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.44, 0.36), bagMat);
+    backpack.position.set(-0.22, 0.94, 0);
     backpack.castShadow = !this.isSoftwareGl;
     bodyGroup.add(backpack);
 
     // Arms
-    const armGeo = new THREE.BoxGeometry(0.2, 0.52, 0.2);
-    armGeo.translate(0, -0.24, 0);
+    const armGeo = new THREE.BoxGeometry(0.16, 0.46, 0.16);
+    armGeo.translate(0, -0.22, 0);
     const leftArm = new THREE.Mesh(armGeo, skinMat);
-    leftArm.position.set(0, 1.24, -0.38);
+    leftArm.position.set(0, 1.14, -0.31);
     const rightArm = new THREE.Mesh(armGeo, skinMat);
-    rightArm.position.set(0, 1.24, 0.38);
+    rightArm.position.set(0, 1.14, 0.31);
     bodyGroup.add(leftArm, rightArm);
 
-    // Head + Stylized HD-Pixel Hair + Crisp Eyes (facing +X)
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.48, 0.48), skinMat);
-    head.position.set(0, 1.58, 0);
+    // Head + Stylized HD-Pixel Hair + Crisp Eyes (top of hair at exactly 1.70m!)
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.36, 0.36), skinMat);
+    head.position.set(0, 1.42, 0);
     head.castShadow = !this.isSoftwareGl;
     bodyGroup.add(head);
 
-    const hairTop = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.2, 0.54), hairMat);
-    hairTop.position.set(-0.02, 1.84, 0);
+    const hairTop = new THREE.Mesh(new THREE.BoxGeometry(0.41, 0.15, 0.41), hairMat);
+    hairTop.position.set(-0.02, 1.625, 0);
     bodyGroup.add(hairTop);
 
-    const hairBack = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.34, 0.52), hairMat);
-    hairBack.position.set(-0.22, 1.66, 0);
+    const hairBack = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.26, 0.39), hairMat);
+    hairBack.position.set(-0.17, 1.48, 0);
     bodyGroup.add(hairBack);
 
-    const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.08, 0.07), eyeMat);
-    eyeL.position.set(0.23, 1.6, -0.11);
-    const eyeR = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.08, 0.07), eyeMat);
-    eyeR.position.set(0.23, 1.6, 0.11);
+    const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.06, 0.05), eyeMat);
+    eyeL.position.set(0.17, 1.44, -0.08);
+    const eyeR = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.06, 0.05), eyeMat);
+    eyeR.position.set(0.17, 1.44, 0.08);
     bodyGroup.add(eyeL, eyeR);
 
     return {
@@ -1257,8 +1256,7 @@ export class Manila3DScene {
   }
 
   /**
-   * Builds a composite multi-part 3D Human NPC rig (grounded contact shadow, articulated legs/arms,
-   * torso uniform/outfit, optional student backpack, stylized hair, and eyes).
+   * Builds a composite multi-part 3D Human NPC rig calibrated to true 1.68m human height.
    */
   private buildNpcRig(npc: NpcEntity, parentGroup: THREE.Group): NpcRig {
     const root = new THREE.Group();
@@ -1271,7 +1269,7 @@ export class Manila3DScene {
     const eyeMat = new THREE.MeshBasicMaterial({ color: '#0f172a' });
 
     const contactShadow = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.3, 1.3),
+      new THREE.PlaneGeometry(1.1, 1.1),
       new THREE.MeshBasicMaterial({
         map: this.textures.contactShadowMap,
         transparent: true,
@@ -1282,56 +1280,56 @@ export class Manila3DScene {
     contactShadow.position.y = 0.04;
     root.add(contactShadow);
 
-    const legGeo = new THREE.BoxGeometry(0.22, 0.56, 0.24);
-    legGeo.translate(0, -0.28, 0);
+    const legGeo = new THREE.BoxGeometry(0.17, 0.55, 0.19);
+    legGeo.translate(0, -0.275, 0);
     const leftLeg = new THREE.Mesh(legGeo, pantsMat);
-    leftLeg.position.set(0, 0.62, -0.14);
+    leftLeg.position.set(0, 0.62, -0.11);
     const rightLeg = new THREE.Mesh(legGeo, pantsMat);
-    rightLeg.position.set(0, 0.62, 0.14);
+    rightLeg.position.set(0, 0.62, 0.11);
 
-    const shoeGeo = new THREE.BoxGeometry(0.3, 0.12, 0.24);
+    const shoeGeo = new THREE.BoxGeometry(0.26, 0.11, 0.19);
     const leftShoe = new THREE.Mesh(shoeGeo, shoeMat);
-    leftShoe.position.set(0.04, -0.54, 0);
+    leftShoe.position.set(0.04, -0.56, 0);
     leftLeg.add(leftShoe);
     const rightShoe = new THREE.Mesh(shoeGeo, shoeMat);
-    rightShoe.position.set(0.04, -0.54, 0);
+    rightShoe.position.set(0.04, -0.56, 0);
     rightLeg.add(rightShoe);
     root.add(leftLeg, rightLeg);
 
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.66, 0.54), shirtMat);
-    torso.position.set(0, 0.96, 0);
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.31, 0.55, 0.44), shirtMat);
+    torso.position.set(0, 0.9, 0);
     torso.castShadow = !this.isSoftwareGl;
     root.add(torso);
 
     if (npc.hasBackpack) {
       const bag = new THREE.Mesh(
-        new THREE.BoxGeometry(0.22, 0.48, 0.4),
+        new THREE.BoxGeometry(0.18, 0.42, 0.34),
         new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.78 })
       );
-      bag.position.set(-0.26, 0.98, 0);
+      bag.position.set(-0.21, 0.92, 0);
       root.add(bag);
     }
 
-    const armGeo = new THREE.BoxGeometry(0.18, 0.5, 0.18);
-    armGeo.translate(0, -0.22, 0);
+    const armGeo = new THREE.BoxGeometry(0.15, 0.45, 0.15);
+    armGeo.translate(0, -0.21, 0);
     const leftArm = new THREE.Mesh(armGeo, skinMat);
-    leftArm.position.set(0, 1.22, -0.36);
+    leftArm.position.set(0, 1.12, -0.29);
     const rightArm = new THREE.Mesh(armGeo, skinMat);
-    rightArm.position.set(0, 1.22, 0.36);
+    rightArm.position.set(0, 1.12, 0.29);
     root.add(leftArm, rightArm);
 
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.46, 0.46), skinMat);
-    head.position.set(0, 1.54, 0);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.35, 0.35), skinMat);
+    head.position.set(0, 1.4, 0);
     root.add(head);
 
-    const hair = new THREE.Mesh(new THREE.BoxGeometry(0.51, 0.19, 0.51), hairMat);
-    hair.position.set(-0.02, 1.79, 0);
+    const hair = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.15, 0.4), hairMat);
+    hair.position.set(-0.02, 1.6, 0);
     root.add(hair);
 
-    const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.07, 0.06), eyeMat);
-    eyeL.position.set(0.22, 1.56, -0.1);
-    const eyeR = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.07, 0.06), eyeMat);
-    eyeR.position.set(0.22, 1.56, 0.1);
+    const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.06, 0.05), eyeMat);
+    eyeL.position.set(0.165, 1.42, -0.075);
+    const eyeR = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.06, 0.05), eyeMat);
+    eyeR.position.set(0.165, 1.42, 0.075);
     root.add(eyeL, eyeR);
 
     parentGroup.add(root);
@@ -1412,158 +1410,164 @@ export class Manila3DScene {
       wheels.push(wGroup);
     };
 
-    let shadowW = 3.8;
-    let shadowD = 2.0;
+    let shadowW = 5.2;
+    let shadowD = 2.6;
 
     if (v.kind === 'jeepney') {
-      // Iconic Philippine Sarao Jeepney! (12-part composite model facing +X)
-      shadowW = 4.4;
-      shadowD = 2.2;
+      // Iconic Philippine Sarao Jeepney! True real-world scale: 5.60m L x 2.16m W x 2.38m H (taller than 1.70m human!)
+      shadowW = 6.2;
+      shadowD = 2.8;
 
       // Rear passenger cabin
-      const cabin = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.32, 1.56), primaryMat);
-      cabin.position.set(-0.55, 1.0, 0);
+      const cabin = new THREE.Mesh(new THREE.BoxGeometry(3.65, 1.76, 2.12), primaryMat);
+      cabin.position.set(-0.82, 1.38, 0);
       cabin.castShadow = !this.isSoftwareGl;
       body.add(cabin);
 
       // Fiesta side stripes
-      const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.66, 0.28, 1.62), accentMat);
-      stripe.position.set(-0.55, 0.82, 0);
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(3.72, 0.36, 2.2), accentMat);
+      stripe.position.set(-0.82, 1.12, 0);
       body.add(stripe);
 
       // Iconic stainless steel Chrome Hood & Radiator Grille!
-      const hood = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.86, 1.38), chromeMat);
-      hood.position.set(1.22, 0.78, 0);
+      const hood = new THREE.Mesh(new THREE.BoxGeometry(1.62, 1.16, 1.88), chromeMat);
+      hood.position.set(1.75, 1.08, 0);
       hood.castShadow = !this.isSoftwareGl;
       body.add(hood);
 
-      const bumper = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.26, 1.66), chromeMat);
-      bumper.position.set(1.86, 0.44, 0);
+      const bumper = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.34, 2.22), chromeMat);
+      bumper.position.set(2.68, 0.62, 0);
       body.add(bumper);
 
       // Windshield + Route Signboard
-      const windshield = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.56, 1.36), glassMat);
-      windshield.position.set(0.72, 1.38, 0);
+      const windshield = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.72, 1.86), glassMat);
+      windshield.position.set(1.02, 1.88, 0);
       body.add(windshield);
 
-      const signboard = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.22, 0.9), accentMat);
-      signboard.position.set(0.76, 1.18, 0.12);
+      const signboard = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.28, 1.15), accentMat);
+      signboard.position.set(1.08, 1.62, 0.14);
       body.add(signboard);
 
-      // Extended Roof + Chrome Top Rack
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.18, 1.64), chromeMat);
-      roof.position.set(-0.35, 1.72, 0);
+      // Extended Roof + Chrome Top Rack (reaches 2.38m!)
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.22, 2.2), chromeMat);
+      roof.position.set(-0.48, 2.27, 0);
       body.add(roof);
 
       // Headlights & Taillights
-      for (const lz of [-0.48, 0.48]) {
-        const hl = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.18, 0.22), headlightMat);
-        hl.position.set(1.8, 0.74, lz);
+      for (const lz of [-0.66, 0.66]) {
+        const hl = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.24, 0.28), headlightMat);
+        hl.position.set(2.58, 1.02, lz);
         body.add(hl);
-        const tl = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.18, 0.2), taillightMat);
-        tl.position.set(-1.86, 0.68, lz);
+        const tl = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.24, 0.26), taillightMat);
+        tl.position.set(-2.68, 0.94, lz);
         body.add(tl);
       }
 
-      makeWheel(1.15, 0.34, -0.78);
-      makeWheel(1.15, 0.34, 0.78);
-      makeWheel(-1.15, 0.34, -0.78);
-      makeWheel(-1.15, 0.34, 0.78);
+      makeWheel(1.65, 0.44, -1.04, 0.44, 0.28);
+      makeWheel(1.65, 0.44, 1.04, 0.44, 0.28);
+      makeWheel(-1.65, 0.44, -1.04, 0.44, 0.28);
+      makeWheel(-1.65, 0.44, 1.04, 0.44, 0.28);
     } else if (v.kind === 'tricycle') {
-      // TODA Philippine Tricycle (Motorcycle + Covered Sidecar!)
-      shadowW = 2.6;
-      shadowD = 2.1;
+      // TODA Philippine Tricycle (True real-world scale: 2.75m L x 1.90m W x 1.86m H!)
+      shadowW = 3.2;
+      shadowD = 2.4;
 
-      const motoBody = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.55, 0.45), primaryMat);
-      motoBody.position.set(0, 0.62, -0.45);
+      const motoBody = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.66, 0.56), primaryMat);
+      motoBody.position.set(0, 0.78, -0.58);
       motoBody.castShadow = !this.isSoftwareGl;
       body.add(motoBody);
 
-      const sidecar = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.78, 0.92), primaryMat);
-      sidecar.position.set(-0.08, 0.72, 0.38);
+      const sidecar = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.96, 1.16), primaryMat);
+      sidecar.position.set(-0.08, 0.9, 0.48);
       sidecar.castShadow = !this.isSoftwareGl;
       body.add(sidecar);
 
-      const canopy = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.16, 1.15), accentMat);
-      canopy.position.set(-0.05, 1.48, 0.28);
+      const canopy = new THREE.Mesh(new THREE.BoxGeometry(2.12, 0.18, 1.44), accentMat);
+      canopy.position.set(-0.06, 1.77, 0.36);
       body.add(canopy);
 
-      const windshield = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.44, 0.8), glassMat);
-      windshield.position.set(0.68, 1.18, 0.38);
+      const windshield = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.56, 1.02), glassMat);
+      windshield.position.set(0.86, 1.44, 0.48);
       body.add(windshield);
 
-      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.18, 0.2), headlightMat);
-      hl.position.set(0.92, 0.76, -0.45);
+      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 0.24), headlightMat);
+      hl.position.set(1.14, 0.94, -0.58);
       body.add(hl);
 
-      makeWheel(0.75, 0.28, -0.45, 0.28, 0.16);
-      makeWheel(-0.75, 0.28, -0.45, 0.28, 0.16);
-      makeWheel(-0.1, 0.28, 0.88, 0.28, 0.16);
+      makeWheel(0.92, 0.34, -0.58, 0.34, 0.2);
+      makeWheel(-0.92, 0.34, -0.58, 0.34, 0.2);
+      makeWheel(-0.12, 0.34, 1.1, 0.34, 0.2);
     } else if (v.kind === 'motorbike') {
-      shadowW = 2.2;
-      shadowD = 1.0;
+      // Commuter Motorbike (2.15m L x 0.78m W x 1.18m H)
+      shadowW = 2.6;
+      shadowD = 1.2;
 
-      const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.48, 0.42), primaryMat);
-      chassis.position.set(0, 0.58, 0);
+      const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.58, 0.52), primaryMat);
+      chassis.position.set(0, 0.72, 0);
       chassis.castShadow = !this.isSoftwareGl;
       body.add(chassis);
 
-      const fairing = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.42, 0.48), accentMat);
-      fairing.position.set(0.58, 0.82, 0);
+      const fairing = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.52, 0.6), accentMat);
+      fairing.position.set(0.72, 1.0, 0);
       body.add(fairing);
 
-      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.16, 0.22), headlightMat);
-      hl.position.set(0.84, 0.84, 0);
+      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.2, 0.26), headlightMat);
+      hl.position.set(1.04, 1.04, 0);
       body.add(hl);
 
-      makeWheel(0.68, 0.28, 0, 0.28, 0.18);
-      makeWheel(-0.68, 0.28, 0, 0.28, 0.18);
+      makeWheel(0.84, 0.34, 0, 0.34, 0.22);
+      makeWheel(-0.84, 0.34, 0, 0.34, 0.22);
     } else {
-      // Taxi Sedan or UV Express Van
+      // Taxi Sedan (4.45m x 1.86m x 1.58m) or UV Express Van (4.90m x 1.96m x 2.12m)
       const isVan = v.kind === 'uv_express';
-      shadowW = isVan ? 4.0 : 3.5;
-      shadowD = 2.0;
+      shadowW = isVan ? 5.5 : 4.9;
+      shadowD = 2.5;
 
       const lower = new THREE.Mesh(
-        new THREE.BoxGeometry(isVan ? 3.4 : 3.0, 0.64, 1.52),
+        new THREE.BoxGeometry(isVan ? 4.85 : 4.4, isVan ? 0.92 : 0.78, isVan ? 1.96 : 1.86),
         primaryMat
       );
-      lower.position.set(0, 0.64, 0);
+      lower.position.set(0, isVan ? 0.86 : 0.76, 0);
       lower.castShadow = !this.isSoftwareGl;
       body.add(lower);
 
       const upper = new THREE.Mesh(
-        new THREE.BoxGeometry(isVan ? 2.85 : 1.7, isVan ? 0.82 : 0.56, 1.38),
+        new THREE.BoxGeometry(isVan ? 4.1 : 2.45, isVan ? 0.96 : 0.62, isVan ? 1.82 : 1.66),
         isVan ? primaryMat : glassMat
       );
-      upper.position.set(isVan ? -0.12 : -0.15, isVan ? 1.32 : 1.18, 0);
+      upper.position.set(isVan ? -0.15 : -0.22, isVan ? 1.68 : 1.38, 0);
       upper.castShadow = !this.isSoftwareGl;
       body.add(upper);
 
-      const sideStripe = new THREE.Mesh(new THREE.BoxGeometry(isVan ? 3.44 : 3.04, 0.18, 1.56), accentMat);
-      sideStripe.position.set(0, 0.66, 0);
+      const sideStripe = new THREE.Mesh(
+        new THREE.BoxGeometry(isVan ? 4.9 : 4.45, 0.22, isVan ? 2.02 : 1.92),
+        accentMat
+      );
+      sideStripe.position.set(0, isVan ? 0.88 : 0.78, 0);
       body.add(sideStripe);
 
       if (v.kind === 'taxi') {
-        const taxiTop = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.22, 0.65), accentMat);
-        taxiTop.position.set(-0.1, 1.56, 0);
+        const taxiTop = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.24, 0.78), accentMat);
+        taxiTop.position.set(-0.14, 1.8, 0);
         body.add(taxiTop);
       }
 
-      for (const lz of [-0.46, 0.46]) {
-        const hl = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.18, 0.26), headlightMat);
-        hl.position.set(isVan ? 1.71 : 1.51, 0.66, lz);
+      for (const lz of [-0.62, 0.62]) {
+        const hl = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.22, 0.34), headlightMat);
+        hl.position.set(isVan ? 2.44 : 2.22, 0.84, lz);
         body.add(hl);
-        const tl = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.18, 0.26), taillightMat);
-        tl.position.set(isVan ? -1.71 : -1.51, 0.66, lz);
+        const tl = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.22, 0.34), taillightMat);
+        tl.position.set(isVan ? -2.44 : -2.22, 0.84, lz);
         body.add(tl);
       }
 
-      const wx = isVan ? 1.12 : 0.96;
-      makeWheel(wx, 0.32, -0.76, 0.32, 0.2);
-      makeWheel(wx, 0.32, 0.76, 0.32, 0.2);
-      makeWheel(-wx, 0.32, -0.76, 0.32, 0.2);
-      makeWheel(-wx, 0.32, 0.76, 0.32, 0.2);
+      const wx = isVan ? 1.56 : 1.38;
+      const wz = isVan ? 0.98 : 0.92;
+      const wr = isVan ? 0.4 : 0.38;
+      makeWheel(wx, wr, -wz, wr, 0.25);
+      makeWheel(wx, wr, wz, wr, 0.25);
+      makeWheel(-wx, wr, -wz, wr, 0.25);
+      makeWheel(-wx, wr, wz, wr, 0.25);
     }
 
     const contactShadow = new THREE.Mesh(
@@ -1645,8 +1649,8 @@ export class Manila3DScene {
       (this.scene.background as THREE.Color).lerp(this.tmpColor.set(skyHex), Math.min(1, dt * 3));
       if (this.scene.fog instanceof THREE.Fog) {
         this.scene.fog.color.lerp(this.tmpColor.set(fogHex), Math.min(1, dt * 3));
-        this.scene.fog.near = progress.weather === 'typhoon' ? 28 : 55;
-        this.scene.fog.far = progress.weather === 'typhoon' ? 125 : 195;
+        this.scene.fog.near = progress.weather === 'typhoon' ? 42 : 85;
+        this.scene.fog.far = progress.weather === 'typhoon' ? 185 : 290;
       }
       this.sunLight.intensity = sunIntensity;
     }
@@ -1689,12 +1693,12 @@ export class Manila3DScene {
     this.schoolRoot.visible = inSchool;
 
     if (inSchool) {
-      // Bright, warm sunlit university courtyard lighting inside U-Belt Campus!
+      // Bright, warm sunlit Philippine university courtyard lighting inside U-Belt Campus!
       (this.scene.background as THREE.Color).set('#93c5fd');
       if (this.scene.fog instanceof THREE.Fog) {
         this.scene.fog.color.set('#bfdbfe');
-        this.scene.fog.near = 48;
-        this.scene.fog.far = 145;
+        this.scene.fog.near = 88;
+        this.scene.fog.far = 255;
       }
       this.sunLight.intensity = 1.95;
       this.sunLight.color.set('#fff7ed');
@@ -1728,10 +1732,10 @@ export class Manila3DScene {
     } else {
       this.updateAtmosphere(progress, world.lightningFlash, clampedDt);
 
-      // Sync Elevated LRT-1 Train
+      // Sync Elevated LRT-1 Train (gliding smoothly atop the 6.8m concrete viaduct!)
       this.lrtTrainGroup.position.set(
         world.lrtTrain.x * WORLD_SCALE,
-        5.15,
+        7.42,
         world.lrtTrain.y * WORLD_SCALE
       );
 
@@ -1873,10 +1877,10 @@ export class Manila3DScene {
     const tx = Math.floor(xM / TILE_M);
     const ty = Math.floor(zM / TILE_M);
     if (activeMap === 'school') {
-      if (yM > 4.6) return false;
+      if (yM > 7.6) return false;
       return isSchoolTileSolid(getSchoolTileAt(tx, ty));
     }
-    if (yM > 14.5) return false;
+    if (yM > 22.0) return false;
     return getTileAt(tx, ty) === TILE_BUILDING;
   }
 
@@ -1896,12 +1900,12 @@ export class Manila3DScene {
       const sy = anchorY + (desiredPos.y - anchorY) * t;
       const sz = anchorZ + (desiredPos.z - anchorZ) * t;
       if (this.isCameraPosInsideBuilding(sx, sy, sz, activeMap)) {
-        const safeT = Math.max(0.32, (i - 1) / samples);
+        const safeT = Math.max(0.36, (i - 1) / samples);
         desiredPos.x = anchorX + (desiredPos.x - anchorX) * safeT;
         desiredPos.z = anchorZ + (desiredPos.z - anchorZ) * safeT;
         desiredPos.y = Math.max(
           desiredPos.y,
-          (activeMap === 'school' ? 5.2 : 6.2) + (1 - safeT) * 3.8
+          (activeMap === 'school' ? 5.8 : 7.2) + (1 - safeT) * 4.2
         );
         return;
       }
@@ -1967,9 +1971,9 @@ export class Manila3DScene {
     let targetFov = 48;
     const mapChanged = this.lastActiveMap !== world.activeMap;
     if (mapChanged && world.activeMap === 'school') {
-      // Face straight North into the sunny Campus Courtyard & Flagpole!
+      // Face straight North into the grand Campus Quad, 16.5m Flagpole & Neoclassical Admin Building!
       this.chaseYaw = -Math.PI / 2;
-      this.lookPitch = 0.04;
+      this.lookPitch = 0.05;
       this.isoYaw = -Math.PI / 2;
     }
     const snapNow =
@@ -1990,20 +1994,20 @@ export class Manila3DScene {
     }
 
     if (isTitleTour) {
-      // Sweeping low-altitude 3D aerial tour across Metro Manila landmarks
+      // Sweeping low-altitude 3D aerial tour across true-scale Metro Manila landmarks
       const cx = world.cameraX * WORLD_SCALE;
       const cz = world.cameraY * WORLD_SCALE;
       const orbitAng = this.elapsed * 0.18;
       targetPos.set(
-        cx + Math.cos(orbitAng) * 24,
-        16.5 + Math.sin(this.elapsed * 0.4) * 2.2,
-        cz + Math.sin(orbitAng) * 24
+        cx + Math.cos(orbitAng) * 34,
+        24.0 + Math.sin(this.elapsed * 0.4) * 3.0,
+        cz + Math.sin(orbitAng) * 34
       );
-      targetLook.set(cx, 3.2, cz);
+      targetLook.set(cx, 4.5, cz);
       targetFov = 46;
       this.cameraForwardXZ = { x: 0, z: -1 };
     } else if (cameraMode === 'pov') {
-      // TRUE FIRST-PERSON POV CAMERA (On-foot Eye-Level OR Vehicle Hood/Dashcam POV!)
+      // TRUE FIRST-PERSON POV CAMERA (1.54m Human Eye-Level OR Vehicle Windshield Dashcam POV!)
       if (activeVeh) {
         this.chaseYaw = activeVeh.angle;
         const lookYaw = activeVeh.angle + this.vehicleLookOffset;
@@ -2015,26 +2019,32 @@ export class Manila3DScene {
         const vz = activeVeh.y * WORLD_SCALE;
         const speedFrac = Math.min(1, activeVeh.speed / Math.max(1, activeVeh.maxSpeed));
 
-        // Position at front windshield/dash looking out over the chrome Sarao Jeepney hood!
+        // Position cleanly at front windshield looking out over the gleaming chrome Sarao Jeepney hood!
         const forwardOff =
           activeVeh.kind === 'jeepney'
-            ? 0.88
+            ? 1.24
             : activeVeh.kind === 'uv_express'
-            ? 1.15
+            ? 1.55
             : activeVeh.kind === 'taxi'
-            ? 0.55
-            : 0.35;
+            ? 0.72
+            : 0.45;
         const eyeY =
-          (activeVeh.kind === 'jeepney' || activeVeh.kind === 'uv_express' ? 1.54 : 1.32) +
+          (activeVeh.kind === 'jeepney'
+            ? 1.92
+            : activeVeh.kind === 'uv_express'
+            ? 1.76
+            : activeVeh.kind === 'tricycle'
+            ? 1.48
+            : 1.38) +
           activeVeh.bounceY * WORLD_SCALE;
 
         targetPos.set(vx + vfx * forwardOff, eyeY, vz + vfz * forwardOff);
         const pitchTotal = this.lookPitch - activeVeh.pitch * 0.45;
         const cosP = Math.cos(pitchTotal);
         targetLook.set(
-          targetPos.x + lfx * cosP * 14,
-          Math.max(0.25, targetPos.y + Math.sin(pitchTotal) * 14),
-          targetPos.z + lfz * cosP * 14
+          targetPos.x + lfx * cosP * 18,
+          Math.max(0.25, targetPos.y + Math.sin(pitchTotal) * 18),
+          targetPos.z + lfz * cosP * 18
         );
         targetFov = 68 + speedFrac * 7 + (activeVeh.drifting ? 4 : 0);
         this.cameraForwardXZ = { x: lfx, z: lfz };
@@ -2043,24 +2053,24 @@ export class Manila3DScene {
         const pz = world.player.y * WORLD_SCALE;
         const py = world.player.zHeight * WORLD_SCALE;
         const walkBob =
-          world.player.zHeight <= 0.5 ? Math.sin(world.player.walkDist * 0.34) * 0.05 : 0;
-        const eyeY = 1.62 + py + walkBob;
+          world.player.zHeight <= 0.5 ? Math.sin(world.player.walkDist * 0.34) * 0.04 : 0;
+        const eyeY = HUMAN_EYE_HEIGHT_M + py + walkBob;
         const fx = Math.cos(this.chaseYaw);
         const fz = Math.sin(this.chaseYaw);
         const cosP = Math.cos(this.lookPitch);
 
         targetPos.set(px, eyeY, pz);
         targetLook.set(
-          px + fx * cosP * 12,
-          Math.max(0.15, eyeY + Math.sin(this.lookPitch) * 12),
-          pz + fz * cosP * 12
+          px + fx * cosP * 16,
+          Math.max(0.15, eyeY + Math.sin(this.lookPitch) * 16),
+          pz + fz * cosP * 16
         );
         targetFov = 66;
         this.cameraForwardXZ = { x: fx, z: fz };
       }
     } else if (cameraMode === 'chase') {
       if (activeVeh) {
-        // Dynamic 3D GTA Third-Person Chase Cam behind the driven Jeepney/Tricycle/Taxi + 360° Swipe Look!
+        // Dynamic 3D GTA Third-Person Chase Cam behind true-scale 5.6m Jeepney/Taxi + 360° Swipe Look!
         let diff = activeVeh.angle - this.chaseYaw;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
@@ -2073,26 +2083,26 @@ export class Manila3DScene {
         const vz = activeVeh.y * WORLD_SCALE;
         const speedFrac = Math.min(1, activeVeh.speed / Math.max(1, activeVeh.maxSpeed));
 
-        const camDist = 8.8 + speedFrac * 2.0;
-        const camHeight = Math.max(2.6, Math.min(9.2, 4.9 + speedFrac * 0.5 - this.lookPitch * 4.5));
+        const camDist = 11.4 + speedFrac * 2.8;
+        const camHeight = Math.max(3.0, Math.min(11.5, 5.8 + speedFrac * 0.6 - this.lookPitch * 5.2));
         targetPos.set(vx - fx * camDist, camHeight, vz - fz * camDist);
-        this.resolveCameraOcclusion(vx, 1.5, vz, targetPos, world.activeMap);
-        targetLook.set(vx + fx * 6.5, 1.8 + this.lookPitch * 4.0, vz + fz * 6.5);
+        this.resolveCameraOcclusion(vx, 1.8, vz, targetPos, world.activeMap);
+        targetLook.set(vx + fx * 8.5, 2.0 + this.lookPitch * 4.8, vz + fz * 8.5);
         targetFov = 50 + speedFrac * 8 + (activeVeh.drifting ? 4 : 0);
         this.cameraForwardXZ = { x: fx, z: fz };
       } else {
-        // Third-person over-the-shoulder 3D Chase view on foot with 360° swipe/drag orbit!
+        // Third-person over-the-shoulder 3D Chase view behind the 1.70m human student with 360° swipe orbit!
         const px = world.player.x * WORLD_SCALE;
         const pz = world.player.y * WORLD_SCALE;
         const py = world.player.zHeight * WORLD_SCALE;
         const fx = Math.cos(this.chaseYaw);
         const fz = Math.sin(this.chaseYaw);
 
-        const camDist = world.activeMap === 'school' ? 6.2 : 6.8;
-        const camHeight = Math.max(2.3, Math.min(8.4, 4.6 + py * 0.45 - this.lookPitch * 4.2));
+        const camDist = world.activeMap === 'school' ? 7.2 : 7.6;
+        const camHeight = Math.max(2.1, Math.min(9.0, 4.3 + py * 0.45 - this.lookPitch * 4.2));
         targetPos.set(px - fx * camDist, camHeight, pz - fz * camDist);
         this.resolveCameraOcclusion(px, 1.4 + py, pz, targetPos, world.activeMap);
-        targetLook.set(px + fx * 6.0, 1.75 + py * 0.35 + this.lookPitch * 4.2, pz + fz * 6.0);
+        targetLook.set(px + fx * 7.2, 1.65 + py * 0.35 + this.lookPitch * 4.5, pz + fz * 7.2);
         targetFov = 50;
         this.cameraForwardXZ = { x: fx, z: fz };
       }
@@ -2102,10 +2112,10 @@ export class Manila3DScene {
       const pz = world.player.y * WORLD_SCALE;
       const fx = Math.cos(this.isoYaw);
       const fz = Math.sin(this.isoYaw);
-      const isoDist = 15.8;
-      const isoHeight = Math.max(20.0, Math.min(34.0, 27.5 - this.lookPitch * 10.0));
+      const isoDist = 22.0;
+      const isoHeight = Math.max(28.0, Math.min(48.0, 38.0 - this.lookPitch * 12.0));
       targetPos.set(px - fx * isoDist, isoHeight, pz - fz * isoDist);
-      targetLook.set(px + fx * 1.4, 1.0, pz + fz * 1.4);
+      targetLook.set(px + fx * 2.0, 1.2, pz + fz * 2.0);
       targetFov = 42;
       this.cameraForwardXZ = { x: fx, z: fz };
     }

@@ -26,7 +26,9 @@ import {
   SCHOOL_ZONES,
   STILE_CANTEEN,
   STILE_CLASSROOM,
+  STILE_COURT,
   STILE_COURTYARD,
+  STILE_FENCE,
   STILE_GRASS,
   STILE_LIBRARY,
   STILE_PROP_SOLID,
@@ -120,7 +122,10 @@ export class MinimapRenderer {
         const tile = SCHOOL_GRID[y * SCHOOL_COLS + x];
         switch (tile) {
           case STILE_WALL:
-            ctx.fillStyle = '#334155';
+            ctx.fillStyle = '#7f1d1d';
+            break;
+          case STILE_FENCE:
+            ctx.fillStyle = '#475569';
             break;
           case STILE_PROP_SOLID:
             ctx.fillStyle = '#64748b';
@@ -143,8 +148,11 @@ export class MinimapRenderer {
           case STILE_CANTEEN:
             ctx.fillStyle = '#c2410c';
             break;
+          case STILE_COURT:
+            ctx.fillStyle = '#1d4ed8';
+            break;
           default:
-            ctx.fillStyle = '#cbd5e1';
+            ctx.fillStyle = '#e2e8f0';
         }
         ctx.fillRect(Math.floor(x * cw), Math.floor(y * ch), Math.ceil(cw), Math.ceil(ch));
       }

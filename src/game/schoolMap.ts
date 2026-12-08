@@ -1,22 +1,28 @@
 import { NpcEntity, SchoolZone } from './types';
 import { TILE_SIZE } from './manilaMap';
+import { TILE_M } from './scale3d';
 
-// Separate dedicated 3D U-Belt State University Interior Campus Map!
-export const SCHOOL_COLS = 36;
-export const SCHOOL_ROWS = 28;
+// True-to-human-scale 3D U-Belt State University Campus Map!
+// 56 x 46 tiles @ 3.0m/tile = 168m x 138m authentic Philippine university grounds
+export const SCHOOL_COLS = 56;
+export const SCHOOL_ROWS = 46;
 export const SCHOOL_WIDTH = SCHOOL_COLS * TILE_SIZE;
 export const SCHOOL_HEIGHT = SCHOOL_ROWS * TILE_SIZE;
+export const SCHOOL_WIDTH_M = SCHOOL_COLS * TILE_M; // 168m
+export const SCHOOL_HEIGHT_M = SCHOOL_ROWS * TILE_M; // 138m
 
 // School tile codes
-export const STILE_WALL = 0; // Solid perimeter or partition wall
-export const STILE_HALLWAY = 1; // Polished cream/terrazzo indoor corridor tile
-export const STILE_COURTYARD = 2; // Outdoor central campus quad paving
-export const STILE_GRASS = 3; // Landscaped campus quad lawn
-export const STILE_CLASSROOM = 4; // Warm wood/linoleum lecture hall floor
-export const STILE_REGISTRAR = 5; // Cool slate registrar & cashier floor
-export const STILE_LIBRARY = 6; // Carpeted quiet university library floor
-export const STILE_CANTEEN = 7; // Checkered school canteen floor
-export const STILE_PROP_SOLID = 8; // Solid interior furniture/counters/bookshelves
+export const STILE_WALL = 0; // Solid university building wall (cream stucco + wainscot)
+export const STILE_HALLWAY = 1; // Covered Philippine university breezeway / colonnade walkway
+export const STILE_COURTYARD = 2; // Sunlit Central Campus Quadrangle flagstone paving
+export const STILE_GRASS = 3; // Shaded manicured Acacia campus lawns
+export const STILE_CLASSROOM = 4; // Warm wood/linoleum lecture hall floor (Room 201)
+export const STILE_REGISTRAR = 5; // Polished slate administration floor (Registrar & Cashier)
+export const STILE_LIBRARY = 6; // Quiet carpeted library & ComLab floor
+export const STILE_CANTEEN = 7; // Terracotta/checkered open-air canteen pavilion floor
+export const STILE_PROP_SOLID = 8; // Solid desks, counters, bookshelves, guardhouse, flagpole plinth
+export const STILE_COURT = 9; // Outdoor painted Philippine school basketball half-court
+export const STILE_FENCE = 10; // Wrought-iron perimeter university fence with stone piers
 
 export const SCHOOL_ZONES: SchoolZone[] = [
   {
@@ -24,19 +30,19 @@ export const SCHOOL_ZONES: SchoolZone[] = [
     name: 'University Main Gate',
     shortName: 'Exit to España Blvd',
     roomLabel: 'Main Gate',
-    interactX: 18 * TILE_SIZE,
-    interactY: 25 * TILE_SIZE,
+    interactX: 28 * TILE_SIZE,
+    interactY: 43.2 * TILE_SIZE,
     color: '#22c55e',
     actionKind: 'exit_gate',
-    description: 'Step back out onto España Blvd & Recto Ave in Metro Manila.',
+    description: 'Step back out through the Main Archway onto España Blvd in Metro Manila.',
   },
   {
     id: 'school_classroom',
     name: 'Room 201 · Main Lecture Hall',
     shortName: 'Lecture Hall',
     roomLabel: 'Room 201',
-    interactX: 7 * TILE_SIZE,
-    interactY: 16 * TILE_SIZE,
+    interactX: 6.0 * TILE_SIZE,
+    interactY: 25.0 * TILE_SIZE,
     color: '#38bdf8',
     actionKind: 'classroom',
     description: 'Attend your scheduled major lecture, take quizzes, or defend your thesis.',
@@ -46,8 +52,8 @@ export const SCHOOL_ZONES: SchoolZone[] = [
     name: 'Registrar & Cashier Window',
     shortName: 'Registrar Office',
     roomLabel: 'Registrar',
-    interactX: 9 * TILE_SIZE,
-    interactY: 7 * TILE_SIZE,
+    interactX: 15.5 * TILE_SIZE,
+    interactY: 8.2 * TILE_SIZE,
     color: '#facc15',
     actionKind: 'registrar',
     description: 'Pay tuition installments in person, submit enrollment forms, or play Registrar Stamp Rush.',
@@ -57,8 +63,8 @@ export const SCHOOL_ZONES: SchoolZone[] = [
     name: 'Main University Library & ComLab',
     shortName: 'Campus Library',
     roomLabel: 'Library',
-    interactX: 27 * TILE_SIZE,
-    interactY: 7 * TILE_SIZE,
+    interactX: 40.5 * TILE_SIZE,
+    interactY: 8.2 * TILE_SIZE,
     color: '#a78bfa',
     actionKind: 'library',
     description: 'Quiet study desks and thesis research terminals (+6 Academics, max 1/day).',
@@ -68,18 +74,18 @@ export const SCHOOL_ZONES: SchoolZone[] = [
     name: 'Campus Canteen & Tambayan',
     shortName: 'School Canteen',
     roomLabel: 'Canteen',
-    interactX: 29 * TILE_SIZE,
-    interactY: 16 * TILE_SIZE,
+    interactX: 48.0 * TILE_SIZE,
+    interactY: 20.8 * TILE_SIZE,
     color: '#fb923c',
     actionKind: 'canteen',
     description: 'Grab budget ₱55 Siomai Rice & Gulaman (+34 Energy) or grill Tusok-Tusok snacks!',
   },
 ];
 
-// Player enters cleanly just inside the Main Gate facing North into the sunny Campus Courtyard
+// Player spawns on the grand main promenade inside the University Gate facing North into the sunlit Quad!
 export const SCHOOL_SPAWN = {
-  x: 18 * TILE_SIZE,
-  y: 23.2 * TILE_SIZE,
+  x: 28 * TILE_SIZE,
+  y: 40.5 * TILE_SIZE,
 };
 
 export function buildSchoolGrid(): Uint8Array {
@@ -99,71 +105,103 @@ export function buildSchoolGrid(): Uint8Array {
     }
   };
 
-  // 1. Outer perimeter walls
+  // 1. Base outer perimeter walls (North, West, East) & Wrought-Iron Fence along South boundary
   fillRect(0, 0, SCHOOL_COLS, SCHOOL_ROWS, STILE_WALL);
+  fillRect(1, 1, SCHOOL_COLS - 2, SCHOOL_ROWS - 2, STILE_COURTYARD);
+  fillRect(0, SCHOOL_ROWS - 1, SCHOOL_COLS, 1, STILE_FENCE);
 
-  // 2. Main interior open floor (hallways connecting all 4 wings around the central courtyard)
-  fillRect(1, 1, SCHOOL_COLS - 2, SCHOOL_ROWS - 2, STILE_HALLWAY);
+  // 2. Covered Philippine University Colonnade Breezeways framing the Central Academic Quadrangle
+  // North Administration Breezeway (6m wide covered walkway)
+  fillRect(12, 12, 32, 2, STILE_HALLWAY);
+  // West Academic Hall Breezeway (6m wide covered walkway)
+  fillRect(12, 14, 2, 24, STILE_HALLWAY);
+  // East Canteen & Court Breezeway (6m wide covered walkway)
+  fillRect(42, 14, 2, 24, STILE_HALLWAY);
+  // South Covered Walkways flanking the Main Entrance Promenade
+  fillRect(12, 38, 12, 2, STILE_HALLWAY);
+  fillRect(32, 38, 12, 2, STILE_HALLWAY);
 
-  // 3. Central Campus Quad Courtyard (open sunlit plaza in the center: x=13..22, y=11..22)
-  fillRect(13, 11, 10, 12, STILE_COURTYARD);
-  // Decorative lawn quadrants with wide center cross paths (x=17..18 and y=16..17 open!)
-  fillRect(14, 12, 3, 4, STILE_GRASS);
-  fillRect(19, 12, 3, 4, STILE_GRASS);
-  fillRect(14, 18, 3, 4, STILE_GRASS);
-  fillRect(19, 18, 3, 4, STILE_GRASS);
+  // 3. Expansive Central Academic Quadrangle (x=14..41, y=14..37 -> 84m x 72m!)
+  fillRect(14, 14, 28, 24, STILE_COURTYARD);
 
-  // 4. Four Distinct Academic Wings with Wide 3-Tile Doorways!
+  // 4 Shaded Landscaped Acacia Lawns framing the wide 12m central cross walkways
+  fillRect(16, 16, 8, 6, STILE_GRASS); // NW Lawn
+  fillRect(32, 16, 8, 6, STILE_GRASS); // NE Lawn
+  fillRect(16, 28, 8, 8, STILE_GRASS); // SW Lawn
+  fillRect(32, 28, 8, 8, STILE_GRASS); // SE Lawn
 
-  // Wing A (West): Lecture Classroom (Room 201) x=1..11, y=12..23
-  fillRect(1, 12, 11, 12, STILE_CLASSROOM);
-  // Partition walls around Classroom
-  fillRect(1, 11, 11, 1, STILE_WALL);
-  fillRect(11, 11, 1, 13, STILE_WALL);
-  fillRect(1, 23, 11, 1, STILE_WALL);
-  // Wide doorway from Courtyard/Hallway into Classroom (x=11, y=15..18)
-  fillRect(11, 15, 1, 4, STILE_HALLWAY);
+  // Central Flagpole Marble Plinth (2x2 tiles dead center, with generous walkways on all 4 sides)
+  fillRect(27, 24, 2, 2, STILE_PROP_SOLID);
 
-  // Wing B (North-West): Registrar & Cashier Office x=1..15, y=1..9
-  fillRect(1, 1, 15, 9, STILE_REGISTRAR);
-  fillRect(1, 9, 15, 1, STILE_WALL);
-  fillRect(15, 1, 1, 9, STILE_WALL);
-  // Wide doorway into Registrar (x=7..11, y=9)
-  fillRect(7, 9, 5, 1, STILE_HALLWAY);
-  // Solid Registrar counter desk along North wall (y=3, x=3..12)
-  fillRect(3, 3, 10, 1, STILE_PROP_SOLID);
+  // 4. WING A (WEST): 2-Story Academic Hall & Room 201 Main Lecture Hall (x=1..11, y=14..38)
+  fillRect(1, 14, 11, 25, STILE_WALL);
+  // Spacious Room 201 Lecture Hall interior (x=2..10, y=19..30 -> 27m x 36m!)
+  fillRect(2, 19, 9, 12, STILE_CLASSROOM);
+  // Wide 4-tile (12m) double-doorway archway opening onto the West Covered Breezeway!
+  fillRect(11, 23, 1, 4, STILE_HALLWAY);
+  // North & South Student Study Alcoves flanking Room 201 along the West wing
+  fillRect(2, 15, 9, 3, STILE_HALLWAY);
+  fillRect(11, 16, 1, 2, STILE_HALLWAY);
+  fillRect(2, 32, 9, 5, STILE_HALLWAY);
+  fillRect(11, 34, 1, 2, STILE_HALLWAY);
 
-  // Wing C (North-East): University Library & ComLab x=20..34, y=1..9
-  fillRect(20, 1, 15, 9, STILE_LIBRARY);
-  fillRect(20, 9, 15, 1, STILE_WALL);
-  fillRect(20, 1, 1, 9, STILE_WALL);
-  // Wide doorway into Library (x=25..29, y=9)
-  fillRect(25, 9, 5, 1, STILE_HALLWAY);
-  // Wall-anchored bookshelves along North & East library walls (clear of interact zone at x=27, y=7!)
-  fillRect(22, 2, 4, 1, STILE_PROP_SOLID);
-  fillRect(29, 2, 4, 1, STILE_PROP_SOLID);
-  fillRect(33, 3, 1, 4, STILE_PROP_SOLID);
-
-  // Wing D (East): School Canteen & Tambayan x=24..34, y=12..23
-  fillRect(24, 12, 11, 12, STILE_CANTEEN);
-  fillRect(24, 11, 11, 1, STILE_WALL);
-  fillRect(24, 11, 1, 13, STILE_WALL);
-  fillRect(24, 23, 11, 1, STILE_WALL);
-  // Wide doorway from Courtyard/Hallway into Canteen (x=24, y=15..18)
-  fillRect(24, 15, 1, 4, STILE_HALLWAY);
-  // Canteen serving counter along East wall (x=32, y=13..20)
-  fillRect(32, 13, 1, 8, STILE_PROP_SOLID);
-
-  // Classroom student desk rows (left half of Room 201, keeping interact podium at x=7, y=16 completely clear!)
-  fillRect(3, 14, 2, 1, STILE_PROP_SOLID);
-  fillRect(3, 18, 2, 1, STILE_PROP_SOLID);
-  fillRect(3, 21, 2, 1, STILE_PROP_SOLID);
+  // Inside Room 201: Teacher's Dais & Podium on West side (clear of interact zone at x=6, y=25!)
+  fillRect(3, 24, 1, 2, STILE_PROP_SOLID);
+  // Realistic rows of wooden student armchair desks (right/north/south blocks, wide center aisle clear!)
   fillRect(7, 20, 2, 1, STILE_PROP_SOLID);
+  fillRect(7, 22, 2, 1, STILE_PROP_SOLID);
+  fillRect(7, 28, 2, 1, STILE_PROP_SOLID);
+  fillRect(7, 30, 2, 1, STILE_PROP_SOLID);
 
-  // Guardhouse booth beside Main Gate (x=13..14, y=25)
-  fillRect(13, 25, 2, 1, STILE_PROP_SOLID);
-  // Keep Main Gate exit hallway spacious (x=15..21, y=23..26)
-  fillRect(15, 23, 7, 4, STILE_HALLWAY);
+  // 5. WING B & C (NORTH): Grand Neoclassical Administration & Main Library Building (x=1..54, y=1..11)
+  fillRect(1, 1, 54, 11, STILE_WALL);
+
+  // Central Grand University Lobby Atrium connecting the Quad straight into the North Building
+  fillRect(24, 2, 8, 10, STILE_HALLWAY);
+
+  // Wing B (North-West): Registrar & Cashier Office (x=8..22, y=3..10 -> 45m x 24m)
+  fillRect(8, 3, 15, 8, STILE_REGISTRAR);
+  // Wide 5-tile (15m) open entrance from North Breezeway into Registrar Lobby
+  fillRect(13, 11, 5, 1, STILE_HALLWAY);
+  // Registrar & Cashier wooden service counter with glass transaction windows (y=5, x=10..20)
+  fillRect(10, 5, 11, 1, STILE_PROP_SOLID);
+
+  // Wing C (North-East): Main University Library & ComLab (x=33..47, y=3..10 -> 45m x 24m)
+  fillRect(33, 3, 15, 8, STILE_LIBRARY);
+  // Wide 5-tile (15m) entrance from North Breezeway into Library
+  fillRect(38, 11, 5, 1, STILE_HALLWAY);
+  // Tall wooden library bookshelves + ComLab desk bays (well clear of interact zone at x=40.5, y=8.2!)
+  fillRect(35, 4, 4, 1, STILE_PROP_SOLID);
+  fillRect(42, 4, 4, 1, STILE_PROP_SOLID);
+  fillRect(46, 6, 1, 3, STILE_PROP_SOLID);
+  fillRect(34, 8, 2, 1, STILE_PROP_SOLID);
+
+  // 6. WING D (EAST-NORTH): Open-Air Covered Campus Canteen & Tambayan Pavilion (x=44..53, y=14..26)
+  fillRect(44, 14, 10, 13, STILE_CANTEEN);
+  // Back wall along East perimeter (x=54 is already STILE_WALL), North kitchen wall (y=13..14)
+  fillRect(44, 13, 11, 1, STILE_WALL);
+  // Canteen serving counter along East side (x=52, y=16..24)
+  fillRect(52, 16, 1, 9, STILE_PROP_SOLID);
+  // Canteen picnic dining tables (clear central aisle at y=19..22!)
+  fillRect(46, 16, 2, 1, STILE_PROP_SOLID);
+  fillRect(49, 16, 2, 1, STILE_PROP_SOLID);
+  fillRect(46, 24, 2, 1, STILE_PROP_SOLID);
+  fillRect(49, 24, 2, 1, STILE_PROP_SOLID);
+
+  // 7. WING E (EAST-SOUTH): Authentic Philippine School Basketball Half-Court (x=44..53, y=29..41 -> 30m x 39m!)
+  fillRect(44, 29, 10, 13, STILE_COURT);
+  // Regulation basketball hoop stanchion at North baseline of court
+  fillRect(48, 30, 2, 1, STILE_PROP_SOLID);
+  // East sideline spectator concrete bleachers
+  fillRect(53, 33, 1, 5, STILE_PROP_SOLID);
+
+  // 8. South Main Entrance Promenade & Security Guardhouse
+  fillRect(24, 38, 8, 7, STILE_COURTYARD);
+  // Guardhouse booth West of Main Gate (x=21..22, y=41..42)
+  fillRect(21, 41, 2, 2, STILE_PROP_SOLID);
+  // Landscaped campus border lawns flanking South perimeter fence
+  fillRect(2, 40, 18, 4, STILE_GRASS);
+  fillRect(34, 41, 8, 3, STILE_GRASS);
 
   return grid;
 }
@@ -178,7 +216,7 @@ export function getSchoolTileAt(tileX: number, tileY: number): number {
 }
 
 export function isSchoolTileSolid(tile: number): boolean {
-  return tile === STILE_WALL || tile === STILE_PROP_SOLID;
+  return tile === STILE_WALL || tile === STILE_PROP_SOLID || tile === STILE_FENCE;
 }
 
 export function isSchoolPointSolid(wx: number, wy: number, radius = 7): boolean {
@@ -204,9 +242,13 @@ export function getSchoolRoomNameAt(wx: number, wy: number): string {
   if (tile === STILE_REGISTRAR) return 'Registrar & Cashier';
   if (tile === STILE_LIBRARY) return 'University Library';
   if (tile === STILE_CANTEEN) return 'Campus Canteen';
-  if (tile === STILE_COURTYARD || tile === STILE_GRASS) return 'Central Campus Quad';
-  if (ty >= 23) return 'University Main Gate';
-  return 'Campus Main Corridor';
+  if (tile === STILE_COURT) return 'Campus Basketball Court';
+  if (tile === STILE_COURTYARD || tile === STILE_GRASS) {
+    if (ty >= 39) return 'University Main Gate';
+    return 'Central Campus Quad';
+  }
+  if (ty >= 39) return 'University Main Gate';
+  return 'Covered Campus Breezeway';
 }
 
 export function getSchoolZoneById(id: string): SchoolZone | undefined {
@@ -214,7 +256,8 @@ export function getSchoolZoneById(id: string): SchoolZone | undefined {
 }
 
 /**
- * Creates authentic, interactive Campus Human NPCs walking and working inside U-Belt State University!
+ * Creates authentic, interactive Campus Human NPCs walking, studying, working, and shooting hoops
+ * across U-Belt State University's true-to-life 168m x 138m campus!
  */
 export function createSchoolNpcs(): NpcEntity[] {
   const mk = (
@@ -262,8 +305,8 @@ export function createSchoolNpcs(): NpcEntity[] {
       's_guard',
       'Kuya Jun',
       'Campus Security Guard',
-      15.5,
-      24.5,
+      24.2,
+      41.5,
       'none',
       0,
       '#c68642',
@@ -272,14 +315,14 @@ export function createSchoolNpcs(): NpcEntity[] {
       '#0f172a',
       false,
       'Good day, Iskolar! Wear your school ID properly inside campus.',
-      'Room 201 is on the West wing, Registrar is North-West, Library is North-East, and Canteen is East!'
+      'Room 201 is in the West Academic Wing, Registrar & Library are in the North Admin Building, and the Canteen & Basketball Court are on the East side!'
     ),
     mk(
       's_prof',
       'Prof. Santos',
       'Department Faculty',
-      5.5,
-      15.5,
+      4.3,
+      24.5,
       'none',
       0,
       '#d9a072',
@@ -287,15 +330,15 @@ export function createSchoolNpcs(): NpcEntity[] {
       '#f8fafc',
       '#1e293b',
       false,
-      'Welcome to Room 201! Ready for today’s lecture and graded recitation?',
+      'Welcome to Room 201! Take a seat and get ready for today’s lecture and graded recitation.',
       'Attending class during your scheduled Morning or Afternoon period earns a +2 On-Time Bonus!'
     ),
     mk(
       's_registrar',
       'Ms. Reyes',
       'Registrar Officer',
-      8.5,
-      5.0,
+      15.0,
+      6.4,
       'none',
       0,
       '#e2b591',
@@ -303,15 +346,15 @@ export function createSchoolNpcs(): NpcEntity[] {
       '#7f1d1d',
       '#1e293b',
       false,
-      'Next in line! Have your student form and tuition payment ready at the counter.',
+      'Next in line! Have your student form and tuition payment ready at Window 2.',
       'Step up to the yellow Registrar marker to pay tuition in person or play Registrar Stamp Rush.'
     ),
     mk(
       's_librarian',
       'Ma’am Cruz',
       'Head Librarian',
-      26.5,
-      4.5,
+      40.0,
+      6.0,
       'none',
       0,
       '#d8a47f',
@@ -319,15 +362,15 @@ export function createSchoolNpcs(): NpcEntity[] {
       '#5b21b6',
       '#1e293b',
       false,
-      'Shhh… welcome to the Main Library. Quiet study tables are open all day!',
+      'Shhh… welcome to the Main Library. Quiet study tables and ComLab PCs are open all day!',
       'Even on Sundays or PH Holidays when regular classes are off, you can still review here!'
     ),
     mk(
       's_canteen',
       'Ate Linda',
       'Canteen Vendor',
-      30.5,
-      15.5,
+      50.3,
+      20.2,
       'none',
       0,
       '#c68642',
@@ -342,10 +385,10 @@ export function createSchoolNpcs(): NpcEntity[] {
       's_student_1',
       'Jomar',
       'BSCS Blockmate',
-      17.5,
-      16.5,
-      'h',
-      3.5,
+      27.5,
+      30.0,
+      'v',
+      4.5,
       '#d9a072',
       '#111827',
       '#2563eb',
@@ -358,10 +401,10 @@ export function createSchoolNpcs(): NpcEntity[] {
       's_student_2',
       'Bea',
       'Student Council Officer',
-      17.5,
-      10.2,
+      27.5,
+      12.5,
       'h',
-      5.0,
+      8.0,
       '#e6be9a',
       '#3f2212',
       '#be123c',
@@ -374,26 +417,26 @@ export function createSchoolNpcs(): NpcEntity[] {
       's_student_3',
       'Paolo',
       'Engineering Senior',
-      12.3,
-      16.5,
+      12.5,
+      25.0,
       'v',
-      3.5,
+      6.0,
       '#b87a4b',
       '#1f1b18',
       '#0f766e',
       '#0f172a',
       true,
-      'Grabe ang init sa España kanina! Buti na lang may aircon sa Library.',
+      'Grabe ang init sa España kanina! Buti na lang may malawak na covered walkway dito.',
       'Need extra baon? Check Recto Xerox, Cubao Fast-Food, or Makati BPO for side hustles.'
     ),
     mk(
       's_student_4',
       'Rica',
       'Nursing Classmate',
-      22.8,
-      16.5,
+      42.5,
+      21.0,
       'v',
-      3.5,
+      5.5,
       '#e2b591',
       '#1f1713',
       '#f8fafc',
@@ -401,6 +444,38 @@ export function createSchoolNpcs(): NpcEntity[] {
       true,
       'Kape muna sa canteen bago afternoon lab! Huwag magpa-low energy.',
       'If your Energy hits 0, you risk burnout—always eat at the Canteen or rest at Sampaloc Dorm.'
+    ),
+    mk(
+      's_varsity_1',
+      'Miggy',
+      'Varsity Point Guard',
+      48.5,
+      35.5,
+      'h',
+      2.5,
+      '#c68642',
+      '#111827',
+      '#dc2626',
+      '#0f172a',
+      false,
+      'Tara shootaround mamaya after dismissal! Maluwag ang half-court tuwing hapon!',
+      'Balancing academics, energy, and social life keeps your standing strong through Finals.'
+    ),
+    mk(
+      's_pepsquad_1',
+      'Tasha',
+      'Campus Pep Squad',
+      20.0,
+      24.5,
+      'h',
+      3.5,
+      '#f1c8a5',
+      '#271c19',
+      '#f59e0b',
+      '#1e293b',
+      true,
+      'Go U-Belt Iskolars! Flag ceremony starts early every Monday right here at the Quad!',
+      'Weekdays have scheduled Morning (8:30 AM) and Afternoon (1:30 PM) classes—don’t be late!'
     ),
   ];
 }

@@ -1099,7 +1099,7 @@ export function stepWorldSimulation(
       }
     }
 
-    const indoorWalkSpeed = 94;
+    const indoorWalkSpeed = 120;
     if (ix !== 0 || iy !== 0) {
       const mag = Math.hypot(ix, iy);
       const nx = ix / mag;
