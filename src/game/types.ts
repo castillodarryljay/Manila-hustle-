@@ -10,7 +10,23 @@ export type ActiveModal =
   | 'map'
   | 'dashboard'
   | 'landmark'
-  | 'quiz';
+  | 'quiz'
+  | 'minigame';
+
+export type MiniGameId =
+  | 'pack_bag'
+  | 'registrar_rush'
+  | 'tusok_grill'
+  | 'jeepney_sukli';
+
+export type MiniGameRank = 'gold' | 'silver' | 'bronze';
+
+export interface MiniGameResult {
+  miniGameId: MiniGameId;
+  score: number; // 0..100
+  rank: MiniGameRank;
+  summary: string;
+}
 
 export type EconomicBackgroundId =
   | 'working_scholar'
@@ -186,6 +202,7 @@ export interface QuestStep {
   promptVerb: string;
   targetLandmarkId: string;
   actionType: QuestActionType;
+  miniGameId?: MiniGameId;
   requiredCash?: number;
   rewardCash?: number;
   rewardAcademics?: number;
@@ -224,6 +241,7 @@ export interface DailyCapsState {
   hustlesCompleted: number;
   mealsEaten: number;
   datesHad: number;
+  minigamesPlayed: number;
   dormStudiedToday: boolean;
   unwoundToday: boolean;
   sleptToday: boolean;

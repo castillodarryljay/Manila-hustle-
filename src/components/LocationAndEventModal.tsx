@@ -17,6 +17,7 @@ import {
   canDormStudy,
   canEatMeal,
   canPayRentAtDorm,
+  canPlayLandmarkMiniGame,
   canRomanceDate,
   canSleepAtDorm,
   canStartSideHustle,
@@ -25,6 +26,8 @@ import {
   SCHOOL_HOURS,
 } from '../game/simulation';
 import { getLandmarkById } from '../game/manilaMap';
+import { getLandmarkMiniGameId, getMiniGameMeta } from '../game/minigames';
+import { MiniGameId } from '../game/types';
 
 export type ActiveInteraction =
   | { type: 'landmark'; landmark: Landmark }
@@ -40,6 +43,7 @@ interface LocationAndEventModalProps {
   interaction: ActiveInteraction;
   progress: StudentProgressState;
   onStartSideHustle: (job: PartTimeJob, landmark: Landmark) => void;
+  onStartMiniGame: (miniGameId: MiniGameId, landmark: Landmark) => void;
   onQuickLandmarkAction: (actionId: string, landmark: Landmark) => void;
   onRomanceDate: (char: RomanceCharacter, landmark: Landmark) => void;
   onSubmitQuizResult: (
@@ -54,6 +58,7 @@ export const LocationAndEventModal: React.FC<LocationAndEventModalProps> = ({
   interaction,
   progress,
   onStartSideHustle,
+  onStartMiniGame,
   onQuickLandmarkAction,
   onRomanceDate,
   onSubmitQuizResult,
@@ -182,6 +187,11 @@ export const LocationAndEventModal: React.FC<LocationAndEventModalProps> = ({
   const unwindCheck = canUnwindLuneta(progress);
   const dateCheck = canRomanceDate(progress);
   const jobCheck = matchingJob ? canStartSideHustle(progress, matchingJob) : null;
+  const landmarkMiniGameId = getLandmarkMiniGameId(landmark.id);
+  const landmarkMiniGameMeta = landmarkMiniGameId ? getMiniGameMeta(landmarkMiniGameId) : null;
+  const miniGameCheck = landmarkMiniGameId
+    ? canPlayLandmarkMiniGame(progress, landmarkMiniGameId)
+    : null;
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-5 bg-black/80">
@@ -213,7 +223,7 @@ export const LocationAndEventModal: React.FC<LocationAndEventModalProps> = ({
         </div>
 
         {/* Clear Daily Quota Strip */}
-        <div className="grid grid-cols-3 gap-2 text-[10px] font-mono-num bg-slate-950/80 border border-slate-800 px-3 py-2 text-slate-300">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[10px] font-mono-num bg-slate-950/80 border border-slate-800 px-3 py-2 text-slate-300">
           <div>
             Classes: <span className="text-sky-300 font-bold">{progress.dailyCaps.classesAttended}/{DAILY_LIMITS.classes}</span>
           </div>
@@ -222,6 +232,9 @@ export const LocationAndEventModal: React.FC<LocationAndEventModalProps> = ({
           </div>
           <div>
             Meals: <span className="text-emerald-300 font-bold">{progress.dailyCaps.mealsEaten}/{DAILY_LIMITS.meals}</span>
+          </div>
+          <div>
+            Mini-Games: <span className="text-fuchsia-300 font-bold">{progress.dailyCaps.minigamesPlayed}/{DAILY_LIMITS.minigames}</span>
           </div>
         </div>
 
@@ -383,6 +396,33 @@ export const LocationAndEventModal: React.FC<LocationAndEventModalProps> = ({
                 {dateCheck.ok
                   ? `+16 Romance · +10 Social · +15 Energy · ${matchingRomance.perkLabel}`
                   : dateCheck.reason}
+              </div>
+            </button>
+          )}
+
+          {/* Story-Themed Interactive Mini-Game Challenge (Capped 2/day across Manila!) */}
+          {landmarkMiniGameId && landmarkMiniGameMeta && miniGameCheck && (
+            <button
+              type="button"
+              disabled={!miniGameCheck.ok}
+              onClick={() => onStartMiniGame(landmarkMiniGameId, landmark)}
+              className="text-left p-3.5 border-2 bg-fuchsia-950/35 hover:bg-fuchsia-900/45 border-fuchsia-400/80 text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="font-semibold text-sm">
+                  Play Mini-Game: {landmarkMiniGameMeta.title}
+                </span>
+                <span className="font-pixel text-[10px] text-fuchsia-300 shrink-0">
+                  SKILL BONUS
+                </span>
+              </div>
+              <div className="text-xs text-fuchsia-200 mt-0.5">
+                {landmarkMiniGameMeta.subtitle}
+              </div>
+              <div className="text-xs font-mono-num text-slate-300 mt-1">
+                {miniGameCheck.ok
+                  ? `${landmarkMiniGameMeta.rewardPreview} · ${landmarkMiniGameMeta.hoursCost} hrs (${progress.dailyCaps.minigamesPlayed}/${DAILY_LIMITS.minigames} today)`
+                  : miniGameCheck.reason}
               </div>
             </button>
           )}

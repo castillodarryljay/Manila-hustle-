@@ -3,6 +3,8 @@ import {
   DailyCapsState,
   DeadlineItem,
   EndRunSnapshot,
+  MiniGameId,
+  MiniGameResult,
   PartTimeJob,
   QuestStep,
   RomanceCharacter,
@@ -18,6 +20,7 @@ import {
   STORY_QUESTS,
 } from './storyData';
 import { getLandmarkById } from './manilaMap';
+import { getLandmarkMiniGameId, getMiniGameMeta } from './minigames';
 
 export const DEFAULT_CUSTOMIZATION: CharacterCustomization = {
   name: 'Miguel',
@@ -36,6 +39,7 @@ export const DAILY_LIMITS = {
   hustles: 2,
   meals: 3,
   dates: 1,
+  minigames: 2,
 } as const;
 
 export const SCHOOL_HOURS = {
@@ -62,6 +66,7 @@ export function createDailyCaps(day: number): DailyCapsState {
     hustlesCompleted: 0,
     mealsEaten: 0,
     datesHad: 0,
+    minigamesPlayed: 0,
     dormStudiedToday: false,
     unwoundToday: false,
     sleptToday: false,
@@ -367,6 +372,28 @@ export function canPayRentAtDorm(state: StudentProgressState): ActionEligibility
   }
   if (state.cash < bg.weeklyRent) {
     return { ok: false, reason: `Need ₱${bg.weeklyRent} cash` };
+  }
+  return { ok: true };
+}
+
+export function canPlayLandmarkMiniGame(
+  state: StudentProgressState,
+  miniGameId: MiniGameId
+): ActionEligibility {
+  if (state.dailyCaps.minigamesPlayed >= DAILY_LIMITS.minigames) {
+    return {
+      ok: false,
+      reason: `Daily mini-game cap reached (${DAILY_LIMITS.minigames}/${DAILY_LIMITS.minigames} today)`,
+    };
+  }
+  const meta = getMiniGameMeta(miniGameId);
+  const restoresEnergy = miniGameId === 'pack_bag' || miniGameId === 'tusok_grill';
+  const minEnergyNeeded = restoresEnergy ? 8 : meta.energyCost + 4;
+  if (state.energy < minEnergyNeeded) {
+    return {
+      ok: false,
+      reason: `Need at least ${minEnergyNeeded} Energy for ${meta.title}`,
+    };
   }
   return { ok: true };
 }
@@ -857,6 +884,74 @@ export function completeActiveSideHustle(
 }
 
 // ==========================================
+// REPLAYABLE LANDMARK STORY MINI-GAME EXECUTOR
+// ==========================================
+
+export function applyLandmarkMiniGameResult(
+  state: StudentProgressState,
+  currentLandmarkId: string,
+  result: MiniGameResult
+): StudentProgressState {
+  if (state.outcome !== 'none') return state;
+  const expectedId = getLandmarkMiniGameId(currentLandmarkId);
+  if (!expectedId || expectedId !== result.miniGameId) return state;
+
+  const check = canPlayLandmarkMiniGame(state, result.miniGameId);
+  if (!check.ok) {
+    return { ...state, lastToast: check.reason ?? 'Cannot play mini-game right now.' };
+  }
+
+  const meta = getMiniGameMeta(result.miniGameId);
+  const rankTier = result.rank === 'gold' ? 2 : result.rank === 'silver' ? 1 : 0;
+  const rankTag = result.rank.toUpperCase();
+  const socialMult = state.profile.course === 'ba_comm' ? 1.25 : 1;
+
+  let cashDelta = 0;
+  let energyDelta = 0;
+  let acadDelta = 0;
+  let socialDelta = 0;
+
+  if (result.miniGameId === 'pack_bag') {
+    energyDelta = [8, 12, 18][rankTier];
+    acadDelta = [3, 4, 6][rankTier];
+  } else if (result.miniGameId === 'registrar_rush') {
+    energyDelta = -meta.energyCost;
+    acadDelta = [4, 6, 9][rankTier];
+    cashDelta = [40, 70, 110][rankTier];
+  } else if (result.miniGameId === 'tusok_grill') {
+    energyDelta = [12, 20, 28][rankTier];
+    socialDelta = Math.round([4, 6, 10][rankTier] * socialMult);
+  } else if (result.miniGameId === 'jeepney_sukli') {
+    energyDelta = -meta.energyCost;
+    cashDelta = [80, 130, 190][rankTier];
+    socialDelta = Math.round([4, 6, 9][rankTier] * socialMult);
+  }
+
+  const rewardParts: string[] = [];
+  if (cashDelta > 0) rewardParts.push(`+₱${cashDelta}`);
+  if (energyDelta > 0) rewardParts.push(`+${energyDelta} Energy`);
+  if (acadDelta > 0) rewardParts.push(`+${acadDelta} Academics`);
+  if (socialDelta > 0) rewardParts.push(`+${socialDelta} Social`);
+
+  let next: StudentProgressState = {
+    ...state,
+    cash: state.cash + cashDelta,
+    energy: clamp(state.energy + energyDelta, 0, 100),
+    academics: clamp(state.academics + acadDelta, 0, 100),
+    social: clamp(state.social + socialDelta, 0, 100),
+    weeklyProductiveActions: state.weeklyProductiveActions + 1,
+    dailyCaps: {
+      ...state.dailyCaps,
+      minigamesPlayed: state.dailyCaps.minigamesPlayed + 1,
+    },
+    lastToast: `${meta.title} [${rankTag} · ${result.score} pts]: ${rewardParts.join(', ')}!`,
+  };
+
+  next = advanceGameTime(next, meta.hoursCost);
+  return checkEndConditions(next);
+}
+
+// ==========================================
 // PROGRESSIVE PHYSICAL STORY QUEST EXECUTOR
 // ==========================================
 
@@ -867,7 +962,8 @@ export function getCurrentQuestStep(state: StudentProgressState): QuestStep | nu
 export function completeCurrentQuestStep(
   state: StudentProgressState,
   currentLandmarkId: string,
-  quizAnsweredCorrectly?: boolean
+  quizAnsweredCorrectly?: boolean,
+  miniGameResult?: MiniGameResult
 ): StudentProgressState {
   if (state.outcome !== 'none') return state;
   const quest = STORY_QUESTS[state.storyIndex];
@@ -967,10 +1063,41 @@ export function completeCurrentQuestStep(
     next.weatherTimerHours = 6;
   }
 
+  // Skill-based bonus rewards when completing a Story Quest Mini-Game!
+  let miniGameBonusLabel = '';
+  if (miniGameResult && miniGameResult.rank !== 'bronze') {
+    const isGold = miniGameResult.rank === 'gold';
+    if (miniGameResult.miniGameId === 'pack_bag') {
+      const eBonus = isGold ? 8 : 4;
+      const aBonus = isGold ? 4 : 2;
+      next.energy = clamp(next.energy + eBonus, 0, 100);
+      next.academics = clamp(next.academics + aBonus, 0, 100);
+      miniGameBonusLabel = ` [${miniGameResult.rank.toUpperCase()} +${eBonus} ENG, +${aBonus} Acad]`;
+    } else if (miniGameResult.miniGameId === 'registrar_rush') {
+      const aBonus = isGold ? 6 : 3;
+      const cBonus = isGold ? 60 : 30;
+      next.academics = clamp(next.academics + aBonus, 0, 100);
+      next.cash += cBonus;
+      miniGameBonusLabel = ` [${miniGameResult.rank.toUpperCase()} +${aBonus} Acad, +₱${cBonus}]`;
+    } else if (miniGameResult.miniGameId === 'tusok_grill') {
+      const eBonus = isGold ? 12 : 6;
+      const sBonus = isGold ? 6 : 3;
+      next.energy = clamp(next.energy + eBonus, 0, 100);
+      next.social = clamp(next.social + sBonus, 0, 100);
+      miniGameBonusLabel = ` [${miniGameResult.rank.toUpperCase()} +${eBonus} ENG, +${sBonus} Soc]`;
+    } else if (miniGameResult.miniGameId === 'jeepney_sukli') {
+      const cBonus = isGold ? 110 : 55;
+      const sBonus = isGold ? 5 : 2;
+      next.cash += cBonus;
+      next.social = clamp(next.social + sBonus, 0, 100);
+      miniGameBonusLabel = ` [${miniGameResult.rank.toUpperCase()} +₱${cBonus} Tips, +${sBonus} Soc]`;
+    }
+  }
+
   next.lastToast =
     quest.actionType === 'study_quiz' && quizAnsweredCorrectly === false
       ? `${quest.title} finished (review missed concept!). ${quest.completeToast}`
-      : quest.completeToast;
+      : `${quest.completeToast}${miniGameBonusLabel}`;
 
   if (quest.hoursCost > 0) {
     next = advanceGameTime(next, quest.hoursCost);
@@ -1155,15 +1282,22 @@ export function parseVerifiedSave(raw: string): StudentProgressState | null {
     if (!d.profile || typeof d.cash !== 'number' || !d.dailyCaps) {
       return null;
     }
+    const safeDay = Math.max(1, Math.floor(d.day));
     return {
       ...d,
-      day: Math.max(1, Math.floor(d.day)),
+      day: safeDay,
       hour: clamp(d.hour, 0, 23.99),
       cash: clamp(d.cash, -5000, 50000),
       energy: clamp(d.energy, 0, 100),
       academics: clamp(d.academics, 0, 100),
       social: clamp(d.social, 0, 100),
       storyIndex: clamp(Math.floor(d.storyIndex), 0, STORY_QUESTS.length),
+      dailyCaps: {
+        ...createDailyCaps(safeDay),
+        ...d.dailyCaps,
+        minigamesPlayed:
+          typeof d.dailyCaps.minigamesPlayed === 'number' ? d.dailyCaps.minigamesPlayed : 0,
+      },
     };
   } catch {
     return null;

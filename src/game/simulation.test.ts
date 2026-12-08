@@ -267,6 +267,7 @@ test('sleepAtDorm advances cleanly to 6:30 AM next morning and resets daily caps
       hustlesCompleted: 2,
       mealsEaten: 3,
       datesHad: 1,
+      minigamesPlayed: 2,
       dormStudiedToday: true,
       unwoundToday: true,
       sleptToday: false,
@@ -278,6 +279,7 @@ test('sleepAtDorm advances cleanly to 6:30 AM next morning and resets daily caps
   assert.equal(morning.energy, 98);
   assert.equal(morning.dailyCaps.classesAttended, 0);
   assert.equal(morning.dailyCaps.hustlesCompleted, 0);
+  assert.equal(morning.dailyCaps.minigamesPlayed, 0);
   // Immediately trying to sleep again on Day 2 morning is BLOCKED!
   assert.equal(canSleepAtDorm(morning).ok, false);
 });

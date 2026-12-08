@@ -7,6 +7,8 @@ import {
   GameScreenState,
   HudSnapshot,
   Landmark,
+  MiniGameId,
+  MiniGameResult,
   PartTimeJob,
   RomanceCharacter,
   StudentProgressState,
@@ -15,10 +17,12 @@ import {
 import {
   academicsToGwa,
   advanceGameTime,
+  applyLandmarkMiniGameResult,
   applyTransitRide,
   attendClassWithQuiz,
   buildEndRunSnapshot,
   canAttendClass,
+  canPlayLandmarkMiniGame,
   clamp,
   completeActiveSideHustle,
   completeCurrentQuestStep,
@@ -73,6 +77,11 @@ import {
   ActiveInteraction,
   LocationAndEventModal,
 } from './components/LocationAndEventModal';
+import {
+  ActiveMiniGameSession,
+  StoryMiniGameModal,
+} from './components/StoryMiniGameModal';
+import { getMiniGameMeta } from './game/minigames';
 import { StatusModal } from './components/StatusModal';
 import { OfflineIndicator } from './components/PWAInstallButton';
 
@@ -191,6 +200,7 @@ export default function App() {
   });
   const [activeModal, setActiveModal] = useState<ActiveModal>('none');
   const [activeInteraction, setActiveInteraction] = useState<ActiveInteraction | null>(null);
+  const [activeMiniGame, setActiveMiniGame] = useState<ActiveMiniGameSession | null>(null);
   const [savedRun, setSavedRun] = useState<StudentProgressState | null>(() =>
     loadProgressFromStorage()
   );
@@ -296,6 +306,7 @@ export default function App() {
         setEndSnapshot(snap);
         setActiveModal('none');
         setActiveInteraction(null);
+        setActiveMiniGame(null);
         clearInputs();
         if (next.outcome === 'graduated') {
           audioEngine.playVictory();
@@ -323,6 +334,7 @@ export default function App() {
       setEndSnapshot(null);
       setActiveModal('none');
       setActiveInteraction(null);
+      setActiveMiniGame(null);
       clearInputs();
       setHud(buildHudSnapshot(worldRef.current, freshProgress, cameraModeRef.current));
       setScreen('playing');
@@ -346,6 +358,7 @@ export default function App() {
     setEndSnapshot(null);
     setActiveModal('none');
     setActiveInteraction(null);
+    setActiveMiniGame(null);
     clearInputs();
     setHud(buildHudSnapshot(worldRef.current, savedRun, cameraModeRef.current));
     setScreen('playing');
@@ -429,7 +442,21 @@ export default function App() {
           return;
         }
 
-        // Physical Open-World Quest step (wakeup, commute arrival, pickup, deliver, sleep, hangout)
+        // Story-integrated interactive Mini-Game step!
+        if (activeQuest.miniGameId) {
+          audioEngine.playClick();
+          setActiveMiniGame({
+            miniGameId: activeQuest.miniGameId,
+            landmark: lm,
+            mode: 'quest',
+            title: activeQuest.title,
+            seed: cur.day * 31 + cur.storyIndex * 7 + cur.jobsWorked,
+          });
+          setActiveModal('minigame');
+          return;
+        }
+
+        // Physical Open-World Quest step (commute arrival, pickup, sleep)
         // Completes IMMEDIATELY in 3D world with zero interrupting popup!
         const next = completeCurrentQuestStep(cur, lm.id);
         audioEngine.playCashChime();
@@ -722,6 +749,7 @@ export default function App() {
         if (curModal !== 'none') {
           setActiveModal('none');
           setActiveInteraction(null);
+          setActiveMiniGame(null);
         } else {
           clearInputs();
           setScreen('paused');
@@ -921,6 +949,49 @@ export default function App() {
     commitProgress(next, true, true);
   };
 
+  const handleStartMiniGameFromLandmark = (miniGameId: MiniGameId, lm: Landmark) => {
+    const cur = progressRef.current;
+    const check = canPlayLandmarkMiniGame(cur, miniGameId);
+    if (!check.ok) {
+      audioEngine.playAlert();
+      showToast(check.reason ?? 'Cannot start mini-game right now.');
+      return;
+    }
+    const meta = getMiniGameMeta(miniGameId);
+    audioEngine.playClick();
+    setActiveInteraction(null);
+    setActiveMiniGame({
+      miniGameId,
+      landmark: lm,
+      mode: 'landmark',
+      title: meta.title,
+      seed: cur.day * 41 + cur.dailyCaps.minigamesPlayed * 13 + Math.floor(cur.hour * 10),
+    });
+    setActiveModal('minigame');
+  };
+
+  const handleCompleteMiniGame = (
+    session: ActiveMiniGameSession,
+    result: MiniGameResult
+  ) => {
+    const cur = progressRef.current;
+    const next =
+      session.mode === 'quest'
+        ? completeCurrentQuestStep(cur, session.landmark.id, undefined, result)
+        : applyLandmarkMiniGameResult(cur, session.landmark.id, result);
+
+    audioEngine.playCashChime();
+    spawnCelebrationBurst(
+      worldRef.current,
+      result.rank === 'gold' ? '#facc15' : '#38bdf8'
+    );
+    saveProgressToStorage(next);
+    setSavedRun(next);
+    setActiveModal('none');
+    setActiveMiniGame(null);
+    commitProgress(next, true, true);
+  };
+
   const handleBoardTransit = (route: TransitRoute, dest: Landmark) => {
     const world = worldRef.current;
     const res = applyTransitRide(
@@ -946,6 +1017,8 @@ export default function App() {
     world.player.y = dest.interactY;
     world.player.zHeight = 0;
     world.player.vz = 0;
+    world.nearbyLandmark = dest;
+    world.nearbyVehicle = null;
     world.cameraX = world.player.x;
     world.cameraY = world.player.y;
 
@@ -1082,6 +1155,7 @@ export default function App() {
             interaction={activeInteraction}
             progress={progress}
             onStartSideHustle={handleStartSideHustle}
+            onStartMiniGame={handleStartMiniGameFromLandmark}
             onQuickLandmarkAction={handleQuickLandmarkAction}
             onRomanceDate={handleRomanceDate}
             onSubmitQuizResult={handleSubmitQuizResult}
@@ -1092,6 +1166,19 @@ export default function App() {
             }}
           />
         )}
+
+      {/* Story-Based Interactive Filipino Student Mini-Games */}
+      {screen === 'playing' && activeModal === 'minigame' && activeMiniGame && (
+        <StoryMiniGameModal
+          session={activeMiniGame}
+          onComplete={handleCompleteMiniGame}
+          onCancel={() => {
+            setActiveModal('none');
+            setActiveMiniGame(null);
+            setHud(buildHudSnapshot(worldRef.current, progressRef.current, cameraModeRef.current));
+          }}
+        />
+      )}
 
       {/* Pause & Victory / Game Over Status Modals */}
       {(screen === 'paused' || screen === 'gameover') && (
@@ -1105,6 +1192,7 @@ export default function App() {
             clearInputs();
             setActiveModal('none');
             setActiveInteraction(null);
+            setActiveMiniGame(null);
             worldRef.current = createInitialWorld();
             worldRef.current.cameraX = PLAYER_SPAWN.x;
             worldRef.current.cameraY = PLAYER_SPAWN.y + 4 * TILE_SIZE;

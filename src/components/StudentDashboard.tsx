@@ -151,7 +151,8 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                     {progress.dailyCaps.hustlesCompleted}/{DAILY_LIMITS.hustles}
                   </div>
                   <div className="text-[11px] text-slate-400 mt-0.5">
-                    Meals {progress.dailyCaps.mealsEaten}/{DAILY_LIMITS.meals} · Resets Daily
+                    Meals {progress.dailyCaps.mealsEaten}/{DAILY_LIMITS.meals} · Mini-Games{' '}
+                    {progress.dailyCaps.minigamesPlayed}/{DAILY_LIMITS.minigames}
                   </div>
                 </div>
               </div>
