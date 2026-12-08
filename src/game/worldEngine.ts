@@ -623,8 +623,17 @@ export function stepWorldSimulation(
           : v.aiDir === 1
           ? Math.PI / 2
           : -Math.PI / 2;
-      if (v.aiAxis === 'h') v.y += v.aiDir * 10;
-      else v.x -= v.aiDir * 10;
+      if (v.aiAxis === 'h') {
+        const shiftY = v.y + v.aiDir * 10;
+        if (isDrivableTile(getTileAt(Math.floor(v.x / TILE_SIZE), Math.floor(shiftY / TILE_SIZE)))) {
+          v.y = shiftY;
+        }
+      } else {
+        const shiftX = v.x - v.aiDir * 10;
+        if (isDrivableTile(getTileAt(Math.floor(shiftX / TILE_SIZE), Math.floor(v.y / TILE_SIZE)))) {
+          v.x = shiftX;
+        }
+      }
     } else {
       v.x = nextX;
       v.y = nextY;
@@ -814,8 +823,10 @@ export function stepWorldSimulation(
       if (dist < 24 && dist > 0.1) {
         const nx = (activeVehicle.x - other.x) / dist;
         const ny = (activeVehicle.y - other.y) / dist;
-        activeVehicle.x += nx * 3.5;
-        activeVehicle.y += ny * 3.5;
+        if (!isWorldPointSolid(activeVehicle.x + nx * 3.5, activeVehicle.y + ny * 3.5, 11)) {
+          activeVehicle.x += nx * 3.5;
+          activeVehicle.y += ny * 3.5;
+        }
         if (!isWorldPointSolid(other.x - nx * 4, other.y - ny * 4, 10)) {
           other.x -= nx * 4;
           other.y -= ny * 4;

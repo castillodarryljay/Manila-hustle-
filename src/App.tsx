@@ -245,6 +245,23 @@ export default function App() {
     audioEngine.setPaused(screen === 'paused' || screen === 'gameover');
   }, [screen]);
 
+  useEffect(() => {
+    const unlockOnce = () => {
+      audioEngine.unlock();
+      window.removeEventListener('pointerdown', unlockOnce);
+      window.removeEventListener('keydown', unlockOnce);
+    };
+    window.addEventListener('pointerdown', unlockOnce, { passive: true });
+    window.addEventListener('keydown', unlockOnce);
+    return () => {
+      window.removeEventListener('pointerdown', unlockOnce);
+      window.removeEventListener('keydown', unlockOnce);
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
   const clearInputs = useCallback(() => {
     keysHeldRef.current.clear();
     virtualDirsRef.current = { up: false, down: false, left: false, right: false };
@@ -299,6 +316,7 @@ export default function App() {
       audioEngine.playClick();
       const freshProgress = createInitialProgress(custom);
       worldRef.current = createInitialWorld();
+      scene3dRef.current?.resetCamera();
       scene3dRef.current?.syncStudentAppearance(freshProgress.profile);
       progressRef.current = freshProgress;
       setProgress(freshProgress);
@@ -321,6 +339,7 @@ export default function App() {
     audioEngine.unlock();
     audioEngine.playClick();
     worldRef.current = createInitialWorld();
+    scene3dRef.current?.resetCamera();
     scene3dRef.current?.syncStudentAppearance(savedRun.profile);
     progressRef.current = savedRun;
     setProgress(savedRun);
@@ -364,7 +383,7 @@ export default function App() {
           return;
         }
 
-        // On Final Defense, require Tuition paid first (open campus hub so player can pay Registrar!)
+        // On Final Defense, require Tuition paid AND qualifying GWA (open campus hub so player can pay Registrar or attend classes!)
         const isFinalDefense = cur.storyIndex === STORY_QUESTS.length - 1;
         if (isFinalDefense && cur.tuitionPaid < cur.tuitionRequired) {
           const left = cur.tuitionRequired - cur.tuitionPaid;
@@ -375,6 +394,19 @@ export default function App() {
           setActiveInteraction({ type: 'landmark', landmark: lm });
           setActiveModal('landmark');
           return;
+        }
+        if (isFinalDefense) {
+          const course = getCourseMeta(cur.profile.course);
+          const currentGwa = academicsToGwa(cur.academics);
+          if (currentGwa > course.gwaRetentionMax) {
+            audioEngine.playAlert();
+            showToast(
+              `Academic Hold: Attend classes here to improve GWA (${currentGwa.toFixed(2)}) to ≤ ${course.gwaRetentionMax.toFixed(2)} before Final Defense!`
+            );
+            setActiveInteraction({ type: 'landmark', landmark: lm });
+            setActiveModal('landmark');
+            return;
+          }
         }
 
         // Educational Exam / Classroom Quiz step -> open real Course Question!
@@ -419,6 +451,7 @@ export default function App() {
   const handleTriggerWorldBulletin = useCallback(() => {
     if (screenRef.current !== 'playing' || modalRef.current !== 'none') return;
     const cur = progressRef.current;
+    if (cur.storyIndex < 2) return; // Don't interrupt initial morning commute with random bills
     const bulletin = WORLD_BULLETINS[(cur.day + cur.eventsResolved) % WORLD_BULLETINS.length];
     if (!bulletin) return;
 
@@ -431,7 +464,7 @@ export default function App() {
       next.weather = bulletin.weatherTrigger;
       next.weatherTimerHours = 5;
     }
-    if (bulletin.cashDelta) {
+    if (bulletin.cashDelta && (bulletin.cashDelta > 0 || cur.cash >= 150)) {
       next.cash += bulletin.cashDelta;
     }
     if (bulletin.energyDelta) {
@@ -666,6 +699,7 @@ export default function App() {
       const curModal = modalRef.current;
 
       if (curScreen === 'title') {
+        if (document.querySelector('[role="dialog"]')) return;
         if (e.code === 'Enter' || e.code === 'Space') {
           e.preventDefault();
           startFreshRun(DEFAULT_CUSTOMIZATION);
@@ -909,7 +943,9 @@ export default function App() {
     }
 
     world.player.x = dest.interactX;
-    world.player.y = dest.interactY + 6;
+    world.player.y = dest.interactY;
+    world.player.zHeight = 0;
+    world.player.vz = 0;
     world.cameraX = world.player.x;
     world.cameraY = world.player.y;
 

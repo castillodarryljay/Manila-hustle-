@@ -357,6 +357,20 @@ export function canRomanceDate(state: StudentProgressState): ActionEligibility {
   return { ok: true };
 }
 
+export function canPayRentAtDorm(state: StudentProgressState): ActionEligibility {
+  const bg = getBackgroundMeta(state.profile.background);
+  if (state.rentPaidThroughDay >= state.day + 7) {
+    return {
+      ok: false,
+      reason: `Rent already cleared through Day ${state.rentPaidThroughDay}`,
+    };
+  }
+  if (state.cash < bg.weeklyRent) {
+    return { ok: false, reason: `Need ₱${bg.weeklyRent} cash` };
+  }
+  return { ok: true };
+}
+
 // ==========================================
 // GRADUATION & TIME ENGINE
 // ==========================================
@@ -749,10 +763,11 @@ export function payRentAtDorm(
   currentLandmarkId: string
 ): StudentProgressState {
   if (state.outcome !== 'none' || currentLandmarkId !== 'sampaloc_dorm') return state;
-  const bg = getBackgroundMeta(state.profile.background);
-  if (state.cash < bg.weeklyRent) {
-    return { ...state, lastToast: `Need ₱${bg.weeklyRent} to pay Aling Nena.` };
+  const check = canPayRentAtDorm(state);
+  if (!check.ok) {
+    return { ...state, lastToast: check.reason ?? 'Cannot pay rent right now.' };
   }
+  const bg = getBackgroundMeta(state.profile.background);
 
   const deadlines = state.deadlines.map((d) =>
     d.category === 'rent' ? { ...d, completed: true } : { ...d }
@@ -868,7 +883,7 @@ export function completeCurrentQuestStep(
   const course = getCourseMeta(state.profile.course);
   const isFinalDefense = state.storyIndex === STORY_QUESTS.length - 1;
 
-  // On Final Defense, enforce Tuition Clearance strictly before graduating!
+  // On Final Defense, enforce Tuition Clearance and GWA cutoff before graduating so player isn't unfairly dismissed!
   if (isFinalDefense && state.tuitionPaid < state.tuitionRequired) {
     const left = state.tuitionRequired - state.tuitionPaid;
     return {
@@ -876,10 +891,22 @@ export function completeCurrentQuestStep(
       lastToast: `Registrar Hold: Pay remaining ₱${left} Tuition at U-Belt Campus before your Final Defense!`,
     };
   }
+  if (isFinalDefense) {
+    const currentGwa = academicsToGwa(state.academics);
+    if (currentGwa > course.gwaRetentionMax) {
+      return {
+        ...state,
+        lastToast: `Academic Hold: Attend classes to raise your GWA (${currentGwa.toFixed(2)}) to ≤ ${course.gwaRetentionMax.toFixed(2)} before Final Defense!`,
+      };
+    }
+  }
 
   // Handle Sleep Quest Step specially so the player wakes up on a fresh morning!
   if (quest.actionType === 'sleep') {
     let rested = sleepAtDorm(state, currentLandmarkId);
+    if (rested.outcome !== 'none') {
+      return rested;
+    }
     rested = {
       ...rested,
       storyIndex: Math.min(state.storyIndex + 1, STORY_QUESTS.length),

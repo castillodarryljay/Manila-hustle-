@@ -8,6 +8,7 @@ import {
   calculateTransitTrip,
   canAttendClass,
   canBoardTransitFromPosition,
+  canPayRentAtDorm,
   canSleepAtDorm,
   canStartSideHustle,
   completeActiveSideHustle,
@@ -350,4 +351,96 @@ test('360° swipe camera look wraps yaw cleanly and clamps vertical pitch', asyn
   assert.ok(Math.abs(fwdEast.ix - 1) < 1e-6 && Math.abs(fwdEast.iy) < 1e-6);
   const rightFromEast = projectInputByCamera(0, 1, 1, 0);
   assert.ok(Math.abs(rightFromEast.ix) < 1e-6 && Math.abs(rightFromEast.iy - 1) < 1e-6);
+});
+
+test('ANTI-CHEAT: paying dorm rent cannot be spammed to farm unlimited Social', () => {
+  const rich = { ...createInitialProgress(), cash: 2500 };
+  assert.equal(canPayRentAtDorm(rich).ok, true);
+
+  const paidOnce = payRentAtDorm(rich, 'sampaloc_dorm');
+  assert.equal(paidOnce.rentPaidThroughDay, 8);
+  assert.equal(paidOnce.social, rich.social + 4);
+
+  // Second immediate payment on Day 1 is BLOCKED (already cleared through Day 8)
+  assert.equal(canPayRentAtDorm(paidOnce).ok, false);
+  const paidTwice = payRentAtDorm(paidOnce, 'sampaloc_dorm');
+  assert.equal(paidTwice.cash, paidOnce.cash);
+  assert.equal(paidTwice.social, paidOnce.social);
+  assert.equal(paidTwice.rentPaidThroughDay, 8);
+});
+
+test('Final Defense enforces GWA academic hold instead of unfair instant dismissal', () => {
+  const base = createInitialProgress({
+    name: 'Carlo',
+    skinTone: '#c68642',
+    hairColor: '#111827',
+    outfitColor: '#1d4ed8',
+    background: 'commuter_middle',
+    course: 'bs_cs',
+  });
+  const lowGwaFinal = {
+    ...base,
+    cash: 3000,
+    academics: 45, // GWA ~2.83 > BSCS cutoff 2.75
+    tuitionPaid: base.tuitionRequired,
+    storyIndex: STORY_QUESTS.length - 1,
+    completedMissions: STORY_QUESTS.slice(0, STORY_QUESTS.length - 1).map((q) => q.id),
+  };
+
+  // Attempting Final Defense with low GWA holds progress cleanly (outcome stays 'none')
+  const held = completeCurrentQuestStep(lowGwaFinal, 'ubelt_campus', true);
+  assert.equal(held.outcome, 'none');
+  assert.equal(held.storyIndex, STORY_QUESTS.length - 1);
+  assert.ok(held.lastToast.includes('Academic Hold'));
+
+  // After attending class to raise GWA above cutoff, Final Defense graduates cleanly!
+  const improved = attendClassWithQuiz(held, 'ubelt_campus', true);
+  const graduated = completeCurrentQuestStep(improved, 'ubelt_campus', true);
+  assert.equal(graduated.outcome, 'graduated');
+});
+
+test('vehicle-to-vehicle collision near a building wall never shoves player vehicle into solid tile', async () => {
+  const { createInitialWorld, stepWorldSimulation } = await import('./worldEngine');
+  const world = createInitialWorld();
+  const progress = createInitialProgress();
+  const dorm = getLandmarkById('sampaloc_dorm');
+
+  // Position player's jeepney near the south edge of Sampaloc Dorm building, with an AI vehicle pushing north
+  const jeep = world.vehicles[0];
+  jeep.isPlayerDriven = true;
+  jeep.x = dorm.interactX;
+  jeep.y = dorm.interactY;
+  world.player.inVehicleId = jeep.id;
+  world.player.x = jeep.x;
+  world.player.y = jeep.y;
+
+  const other = world.vehicles[1];
+  other.x = jeep.x;
+  other.y = jeep.y + 12;
+
+  const idleInput = {
+    up: false,
+    down: false,
+    left: false,
+    right: false,
+    jumpOrDriftHeld: false,
+    jumpJustPressed: false,
+    interactJustPressed: false,
+    hornJustPressed: false,
+  };
+
+  for (let i = 0; i < 10; i++) {
+    stepWorldSimulation(
+      world,
+      progress,
+      idleInput,
+      0.016,
+      false,
+      () => {},
+      () => {},
+      () => {}
+    );
+  }
+
+  assert.equal(isWorldPointSolid(jeep.x, jeep.y, 11), false);
 });

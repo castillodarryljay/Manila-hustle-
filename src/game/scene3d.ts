@@ -269,6 +269,16 @@ export class Manila3DScene {
     return this.cameraForwardXZ;
   }
 
+  public resetCamera(): void {
+    this.chaseYaw = 0.16;
+    this.lookPitch = 0.04;
+    this.vehicleLookOffset = 0;
+    this.isoYaw = -Math.PI / 2;
+    this.lastSwipeTime = -10;
+    this.cameraForwardXZ = { x: Math.cos(0.16), z: Math.sin(0.16) };
+    this.wasTitleTour = true;
+  }
+
   public resize(width: number, height: number): void {
     const w = Math.max(1, width);
     const h = Math.max(1, height);
@@ -1936,6 +1946,9 @@ export class Manila3DScene {
       }
     });
 
+    if (this.waterMesh.material instanceof THREE.MeshStandardMaterial && this.waterMesh.material.map) {
+      this.waterMesh.material.map.dispose();
+    }
     this.textures.dispose();
     this.envRT.dispose();
     this.pmremGenerator.dispose();

@@ -240,6 +240,10 @@ class ManilaAudioEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.03);
     osc.connect(gain);
     gain.connect(this.musicGain);
+    osc.onended = () => {
+      osc.disconnect();
+      gain.disconnect();
+    };
     osc.start(now);
     osc.stop(now + 0.035);
   }
@@ -253,7 +257,7 @@ class ManilaAudioEngine {
     delay = 0
   ): void {
     const ctx = this.ensureContext();
-    if (!ctx || !this.sfxGain || this.muted) return;
+    if (!ctx || !this.sfxGain || this.muted || ctx.state !== 'running') return;
     const t = ctx.currentTime + delay;
     const pitchJitter = 0.94 + Math.random() * 0.12;
     const osc = ctx.createOscillator();
@@ -267,6 +271,10 @@ class ManilaAudioEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, t + duration);
     osc.connect(gain);
     gain.connect(this.sfxGain);
+    osc.onended = () => {
+      osc.disconnect();
+      gain.disconnect();
+    };
     osc.start(t);
     osc.stop(t + duration + 0.01);
   }

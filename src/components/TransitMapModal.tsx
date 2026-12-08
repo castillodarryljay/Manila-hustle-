@@ -30,15 +30,26 @@ export const TransitMapModal: React.FC<TransitMapModalProps> = ({
   onBoardTransit,
   onClose,
 }) => {
-  const [selectedRouteId, setSelectedRouteId] = useState<string>(TRANSIT_ROUTES[0].id);
+  const activeQuest = STORY_QUESTS[progress.storyIndex];
+  const questLmId = activeQuest?.targetLandmarkId ?? null;
+  const hustleLmId = progress.activeHustle?.dropoffLandmarkId ?? null;
+
+  const [selectedRouteId, setSelectedRouteId] = useState<string>(() => {
+    const boardable = TRANSIT_ROUTES.filter(
+      (r) => canBoardTransitFromPosition(r, playerX, playerY).ok
+    );
+    const boardableServingTarget = boardable.find(
+      (r) =>
+        (questLmId !== null && r.stops.includes(questLmId)) ||
+        (hustleLmId !== null && r.stops.includes(hustleLmId))
+    );
+    return (boardableServingTarget ?? boardable[0] ?? TRANSIT_ROUTES[0]).id;
+  });
   const selectedRoute =
     TRANSIT_ROUTES.find((r) => r.id === selectedRouteId) ?? TRANSIT_ROUTES[0];
   const congestion = computeMetroCongestion(progress.hour, progress.weather);
   const tripInfo = calculateTransitTrip(selectedRoute, progress.hour, progress.weather);
   const proximity = canBoardTransitFromPosition(selectedRoute, playerX, playerY);
-  const activeQuest = STORY_QUESTS[progress.storyIndex];
-  const questLmId = activeQuest?.targetLandmarkId ?? null;
-  const hustleLmId = progress.activeHustle?.dropoffLandmarkId ?? null;
 
   const corridorStats = [
     { label: 'EDSA', val: congestion.edsa },

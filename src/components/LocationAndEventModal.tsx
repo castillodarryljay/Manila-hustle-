@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   CourseQuizQuestion,
   Landmark,
@@ -16,6 +16,7 @@ import {
   canAttendClass,
   canDormStudy,
   canEatMeal,
+  canPayRentAtDorm,
   canRomanceDate,
   canSleepAtDorm,
   canStartSideHustle,
@@ -60,6 +61,10 @@ export const LocationAndEventModal: React.FC<LocationAndEventModalProps> = ({
 }) => {
   const [selectedOption, setSelectedOption] = useState<number | null>(null);
 
+  useEffect(() => {
+    setSelectedOption(null);
+  }, [interaction]);
+
   // Interactive Classroom / Exam Quiz Card (Genuine Learning — NOT a choose-your-own-adventure popup!)
   if (interaction.type === 'quiz') {
     const { question, landmark, mode, title } = interaction;
@@ -83,7 +88,7 @@ export const LocationAndEventModal: React.FC<LocationAndEventModalProps> = ({
                 {title}
               </h2>
             </div>
-            {!answered && mode === 'class' && (
+            {!answered && (
               <button
                 type="button"
                 onClick={onClose}
@@ -171,6 +176,7 @@ export const LocationAndEventModal: React.FC<LocationAndEventModalProps> = ({
 
   const sleepCheck = canSleepAtDorm(progress);
   const dormStudyCheck = canDormStudy(progress);
+  const rentCheck = canPayRentAtDorm(progress);
   const classCheck = canAttendClass(progress);
   const mealCheck = canEatMeal(progress);
   const unwindCheck = canUnwindLuneta(progress);
@@ -253,7 +259,7 @@ export const LocationAndEventModal: React.FC<LocationAndEventModalProps> = ({
 
               <button
                 type="button"
-                disabled={progress.cash < bg.weeklyRent}
+                disabled={!rentCheck.ok}
                 onClick={() => onQuickLandmarkAction('dorm_rent', landmark)}
                 className="text-left p-3.5 border-2 bg-slate-900 hover:bg-amber-950/50 border-slate-600 hover:border-amber-400 text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
@@ -261,9 +267,9 @@ export const LocationAndEventModal: React.FC<LocationAndEventModalProps> = ({
                   Pay Aling Nena Weekly Rent In Person (₱{bg.weeklyRent})
                 </div>
                 <div className="text-xs font-mono-num text-amber-300 mt-0.5">
-                  {progress.cash >= bg.weeklyRent
+                  {rentCheck.ok
                     ? 'Extends bedspace clearance by 7 days · +4 Social'
-                    : `Need ₱${bg.weeklyRent} cash`}
+                    : rentCheck.reason}
                 </div>
               </button>
             </>

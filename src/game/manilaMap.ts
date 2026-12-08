@@ -50,7 +50,7 @@ export const LANDMARKS: Landmark[] = [
     color: '#d6c5a9',
     roofColor: '#9a3412',
     description: 'Your cramped but cozy Sampaloc bedspace near España. Rest to recover Energy, review notes, or pay rent.',
-    services: ['Sleep & Recover (+55 Energy)', 'Self-Study Review (+6 Academics)', 'Pay Weekly Rent'],
+    services: ['Sleep & Recover (+68 Energy)', 'Desk Review (+5 Academics)', 'Pay Weekly Rent'],
   },
   {
     id: 'ubelt_campus',
@@ -67,7 +67,7 @@ export const LANDMARKS: Landmark[] = [
     color: '#e7dfd1',
     roofColor: '#7f1d1d',
     description: 'Historic University Belt campus along España & Recto. Attend classes, brave the Registrar queue, and defend your thesis.',
-    services: ['Attend Lecture (+8 Academics)', 'Registrar / Pay Tuition', 'Library Study'],
+    services: ['Class & Quiz (+5 to +11 Acad)', 'Registrar / Pay Tuition', 'Final Defense'],
   },
   {
     id: 'recto_hub',
@@ -135,7 +135,7 @@ export const LANDMARKS: Landmark[] = [
     color: '#c8b89a',
     roofColor: '#5c4033',
     description: 'Cobblestone streets and quiet heritage coffee spots inside the Walled City. Ideal for study dates.',
-    services: ['Hangout / Romance Date', 'Heritage Coffee (+25 Energy)'],
+    services: ['Hangout / Romance Date (₱90)', 'Budget Meal (₱65 · +32 Energy)'],
   },
   {
     id: 'luneta_park',
@@ -152,7 +152,7 @@ export const LANDMARKS: Landmark[] = [
     color: '#d9d0b8',
     roofColor: '#3f6212',
     description: 'Historic Rizal Monument and breezy gardens off Roxas Blvd. Great for campus org meets and evening strolls.',
-    services: ['Meet Campus Friends', 'Unwind (+20 Social)'],
+    services: ['Free Evening Stroll (+18 Energy, +6 Social)'],
   },
   {
     id: 'baywalk_sunset',
@@ -169,7 +169,7 @@ export const LANDMARKS: Landmark[] = [
     color: '#64748b',
     roofColor: '#0e7490',
     description: 'Famous Manila Bay sunset promenade along Roxas Blvd with fishball carts and warm ocean breeze.',
-    services: ['Sunset Date Spot', 'Fishball & Kwek-Kwek (₱45)'],
+    services: ['Sunset Date Spot (₱90)', 'Street Meal (₱65 · +32 Energy)'],
   },
   {
     id: 'pgh_taft',
@@ -237,7 +237,7 @@ export const LANDMARKS: Landmark[] = [
     color: '#e2e8f0',
     roofColor: '#0f766e',
     description: 'Trendy Bonifacio Global City specialty cafe & creative studio. Part-time barista & media gigs.',
-    services: ['Part-Time Barista Shift', 'Specialty Coffee (+35 Energy)'],
+    services: ['Barista Delivery Hustle', 'Cafe Meal (₱65 · +32 Energy)'],
   },
   {
     id: 'cubao_terminal',
@@ -254,7 +254,7 @@ export const LANDMARKS: Landmark[] = [
     color: '#fcd34d',
     roofColor: '#dc2626',
     description: 'Araneta Cubao EDSA nexus! Jeepney dispatch, Jollibee-style fast-food crew shifts, and provincial buses.',
-    services: ['Fast-Food Crew Shift', 'Value Meal (₱95)', 'EDSA Transit Hub'],
+    services: ['Fast-Food Delivery Hustle', 'Meal (₱65 · +32 Energy)', 'EDSA Transit Hub'],
   },
   {
     id: 'up_katipunan',
