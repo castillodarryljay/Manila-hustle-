@@ -32,10 +32,12 @@ import {
 import { getLandmarkById } from '../game/manilaMap';
 import { getLandmarkMiniGameId, getMiniGameMeta } from '../game/minigames';
 import { getPhCalendarInfo } from '../game/phCalendar';
+import { InteriorZone } from '../game/interiorMaps';
 
 export type ActiveInteraction =
   | { type: 'landmark'; landmark: Landmark }
   | { type: 'school_zone'; zone: SchoolZone }
+  | { type: 'interior_zone'; zone: InteriorZone; landmark: Landmark }
   | {
       type: 'quiz';
       landmark: Landmark;
@@ -51,6 +53,8 @@ interface LocationAndEventModalProps {
   onStartMiniGame: (miniGameId: MiniGameId, landmark: Landmark) => void;
   onQuickLandmarkAction: (actionId: string, landmark: Landmark) => void;
   onEnterSchoolCampus: () => void;
+  onEnterEstablishment: (landmarkId: string) => void;
+  onOpenWardrobe: () => void;
   onRomanceDate: (char: RomanceCharacter, landmark: Landmark) => void;
   onSubmitQuizResult: (
     mode: 'class' | 'quest_exam',
@@ -67,6 +71,8 @@ export const LocationAndEventModal: React.FC<LocationAndEventModalProps> = ({
   onStartMiniGame,
   onQuickLandmarkAction,
   onEnterSchoolCampus,
+  onEnterEstablishment,
+  onOpenWardrobe,
   onRomanceDate,
   onSubmitQuizResult,
   onClose,
@@ -374,6 +380,323 @@ export const LocationAndEventModal: React.FC<LocationAndEventModalProps> = ({
     );
   }
 
+  // Dedicated 3D Establishment Interior Station Modal (All 13 Non-School Establishments)
+  if (interaction.type === 'interior_zone') {
+    const { zone, landmark } = interaction;
+    const bg = getBackgroundMeta(progress.profile.background);
+    const course = getCourseMeta(progress.profile.course);
+    const cal = getPhCalendarInfo(progress.day, progress.hour, progress.profile.course);
+    const matchingJob = PART_TIME_JOBS.find((j) => j.landmarkId === landmark.id);
+    const matchingRomance = ROMANCE_CHARACTERS.find(
+      (rc) => rc.favoriteSpotId === landmark.id
+    );
+    const tuitionLeft = Math.max(0, progress.tuitionRequired - progress.tuitionPaid);
+    const landmarkMiniGameId = getLandmarkMiniGameId(landmark.id);
+    const landmarkMiniGameMeta = landmarkMiniGameId
+      ? getMiniGameMeta(landmarkMiniGameId)
+      : null;
+
+    const sleepCheck = canSleepAtDorm(progress);
+    const dormStudyCheck = canDormStudy(progress);
+    const rentCheck = canPayRentAtDorm(progress);
+    const classCheck = canAttendClass(progress);
+    const mealCheck = canEatMeal(progress);
+    const unwindCheck = canUnwindLuneta(progress);
+    const dateCheck = canRomanceDate(progress);
+    const jobCheck = matchingJob ? canStartSideHustle(progress, matchingJob) : null;
+    const miniGameCheck = landmarkMiniGameId
+      ? canPlayLandmarkMiniGame(progress, landmarkMiniGameId)
+      : null;
+
+    return (
+      <div className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-5 bg-black/80">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="interior-zone-modal-title"
+          className="pixel-panel w-full max-w-xl max-h-[90vh] overflow-y-auto pixel-scroll p-5 sm:p-6 flex flex-col gap-4"
+        >
+          <div className="flex items-start justify-between gap-3 border-b border-slate-700 pb-3">
+            <div>
+              <div className="font-pixel text-[10px] text-sky-300">
+                {landmark.shortName.toUpperCase()} · {zone.roomLabel.toUpperCase()} · {cal.weekdayShort}, {cal.dateShort}
+              </div>
+              <h2
+                id="interior-zone-modal-title"
+                className="font-pixel text-base sm:text-lg text-white mt-0.5"
+              >
+                {zone.name}
+              </h2>
+              <p className="text-xs text-slate-300 mt-1 leading-relaxed">{zone.description}</p>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="pixel-btn bg-slate-800 hover:bg-slate-700 text-white border-slate-500 font-pixel text-xs px-3 py-1.5 cursor-pointer shrink-0"
+            >
+              Back
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[10px] font-mono-num bg-slate-950/80 border border-slate-800 px-3 py-2 text-slate-300">
+            <div>
+              Classes:{' '}
+              <span className="text-sky-300 font-bold">
+                {progress.dailyCaps.classesAttended}/{DAILY_LIMITS.classes}
+              </span>
+            </div>
+            <div>
+              Hustles:{' '}
+              <span className="text-amber-300 font-bold">
+                {progress.dailyCaps.hustlesCompleted}/{DAILY_LIMITS.hustles}
+              </span>
+            </div>
+            <div>
+              Meals:{' '}
+              <span className="text-emerald-300 font-bold">
+                {progress.dailyCaps.mealsEaten}/{DAILY_LIMITS.meals}
+              </span>
+            </div>
+            <div>
+              Mini-Games:{' '}
+              <span className="text-fuchsia-300 font-bold">
+                {progress.dailyCaps.minigamesPlayed}/{DAILY_LIMITS.minigames}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-2.5">
+            {zone.actionKind === 'dorm_sleep' && (
+              <button
+                type="button"
+                disabled={!sleepCheck.ok}
+                onClick={() => onQuickLandmarkAction('dorm_sleep', landmark)}
+                className="text-left p-3.5 border-2 bg-slate-900 hover:bg-emerald-950/50 border-slate-600 hover:border-emerald-400 text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <div className="font-semibold text-sm">
+                  Sleep Until Tomorrow Morning (6:30 AM)
+                </div>
+                <div className="text-xs font-mono-num text-emerald-300 mt-0.5">
+                  {sleepCheck.ok
+                    ? '+68 Energy · Starts Next Day & Resets Daily Caps'
+                    : sleepCheck.reason}
+                </div>
+              </button>
+            )}
+
+            {zone.actionKind === 'dorm_study' && (
+              <button
+                type="button"
+                disabled={!dormStudyCheck.ok}
+                onClick={() => onQuickLandmarkAction('dorm_study', landmark)}
+                className="text-left p-3.5 border-2 bg-slate-900 hover:bg-sky-950/50 border-slate-600 hover:border-sky-400 text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <div className="font-semibold text-sm">
+                  Review {course.shortCode} Notes at Dorm Desk
+                </div>
+                <div className="text-xs font-mono-num text-sky-300 mt-0.5">
+                  {dormStudyCheck.ok
+                    ? '+5 Academics · -15 Energy · 2 hrs (Max 1/day)'
+                    : dormStudyCheck.reason}
+                </div>
+              </button>
+            )}
+
+            {zone.actionKind === 'dorm_rent' && (
+              <button
+                type="button"
+                disabled={!rentCheck.ok}
+                onClick={() => onQuickLandmarkAction('dorm_rent', landmark)}
+                className="text-left p-3.5 border-2 bg-slate-900 hover:bg-amber-950/50 border-slate-600 hover:border-amber-400 text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <div className="font-semibold text-sm">
+                  Pay Aling Nena Weekly Rent In Person (₱{bg.weeklyRent})
+                </div>
+                <div className="text-xs font-mono-num text-amber-300 mt-0.5">
+                  {rentCheck.ok
+                    ? 'Extends bedspace clearance by 7 days · +4 Social'
+                    : rentCheck.reason}
+                </div>
+              </button>
+            )}
+
+            {zone.actionKind === 'wardrobe' && (
+              <button
+                type="button"
+                onClick={onOpenWardrobe}
+                className="text-left p-3.5 border-2 bg-amber-950/50 hover:bg-amber-900/60 border-amber-400 text-white cursor-pointer"
+              >
+                <div className="font-semibold text-sm text-amber-200">
+                  Open Dorm Wardrobe &amp; Mirror
+                </div>
+                <div className="text-xs font-mono-num text-amber-300 mt-0.5">
+                  Change Hair Style, Glasses/Cap, Outfit, Pants, and Backpack anytime without losing progress!
+                </div>
+              </button>
+            )}
+
+            {zone.actionKind === 'campus_class' && (
+              <button
+                type="button"
+                disabled={!classCheck.ok}
+                onClick={() => onQuickLandmarkAction('campus_lecture', landmark)}
+                className="text-left p-3.5 border-2 bg-slate-900 hover:bg-sky-950/50 border-slate-600 hover:border-sky-400 text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <div className="font-semibold text-sm">
+                  Attend {course.shortCode} Lecture &amp; Graded Quiz
+                </div>
+                <div className="text-xs font-mono-num text-sky-300 mt-0.5">
+                  {classCheck.ok
+                    ? `+5 to +13 Academics · -${course.studyDrain} Energy · 2 hrs (${SCHOOL_HOURS.open} AM–8 PM)`
+                    : classCheck.reason}
+                </div>
+              </button>
+            )}
+
+            {zone.actionKind === 'campus_tuition' && (
+              <button
+                type="button"
+                disabled={tuitionLeft <= 0 || progress.cash < Math.min(400, tuitionLeft)}
+                onClick={() => onQuickLandmarkAction('campus_tuition', landmark)}
+                className="text-left p-3.5 border-2 bg-slate-900 hover:bg-amber-950/50 border-slate-600 hover:border-amber-400 text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <div className="font-semibold text-sm">
+                  {tuitionLeft > 0
+                    ? `Pay Tuition Installment (₱${Math.min(400, tuitionLeft)})`
+                    : 'Tuition 100% Cleared!'}
+                </div>
+                <div className="text-xs font-mono-num text-amber-300 mt-0.5">
+                  {tuitionLeft > 0
+                    ? `Remaining balance: ₱${tuitionLeft} · Paid ₱${progress.tuitionPaid}/₱${progress.tuitionRequired}`
+                    : `Cleared ₱${progress.tuitionPaid}/₱${progress.tuitionRequired}`}
+                </div>
+              </button>
+            )}
+
+            {zone.actionKind === 'eat_meal' && (
+              <button
+                type="button"
+                disabled={!mealCheck.ok}
+                onClick={() => onQuickLandmarkAction('eat_meal', landmark)}
+                className="text-left p-3.5 border-2 bg-slate-900 hover:bg-emerald-950/50 border-slate-600 hover:border-emerald-400 text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <div className="font-semibold text-sm">
+                  Order Budget Student Meal / Kape (₱65)
+                </div>
+                <div className="text-xs font-mono-num text-emerald-300 mt-0.5">
+                  {mealCheck.ok
+                    ? `-₱65 · +32 Energy · 45 mins (${progress.dailyCaps.mealsEaten}/${DAILY_LIMITS.meals} today)`
+                    : mealCheck.reason}
+                </div>
+              </button>
+            )}
+
+            {zone.actionKind === 'side_hustle' && matchingJob && jobCheck && (
+              <button
+                type="button"
+                disabled={!jobCheck.ok}
+                onClick={() => onStartSideHustle(matchingJob, landmark)}
+                className="text-left p-3.5 border-2 bg-cyan-950/40 hover:bg-cyan-900/50 border-cyan-500/80 text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="font-semibold text-sm">
+                    Accept Hustle: {matchingJob.title}
+                  </span>
+                  <span className="font-mono-num text-sm font-bold text-amber-300 shrink-0">
+                    +₱
+                    {matchingJob.payPhp +
+                      (matchingJob.preferredCourse === progress.profile.course
+                        ? matchingJob.bonusPhp
+                        : 0)}
+                  </span>
+                </div>
+                <div className="text-xs text-cyan-200 mt-0.5">
+                  Deliver “{matchingJob.cargoLabel}” → {getLandmarkById(matchingJob.dropoffLandmarkId).name}
+                </div>
+                <div className="text-xs font-mono-num text-slate-300 mt-1">
+                  {jobCheck.ok
+                    ? `-${matchingJob.energyCost} Energy · ${matchingJob.hoursCost} hrs · Follow CYAN beacon to get paid`
+                    : jobCheck.reason}
+                </div>
+              </button>
+            )}
+
+            {zone.actionKind === 'romance_date' && matchingRomance && (
+              <button
+                type="button"
+                disabled={!dateCheck.ok}
+                onClick={() => onRomanceDate(matchingRomance, landmark)}
+                className="text-left p-3.5 border-2 bg-rose-950/40 hover:bg-rose-900/50 border-rose-500/80 text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <div className="font-semibold text-sm">
+                  Campus Hangout with {matchingRomance.name} (₱90)
+                </div>
+                <div className="text-xs font-mono-num text-rose-200 mt-0.5">
+                  {dateCheck.ok
+                    ? `+16 Romance · +10 Social · +15 Energy · ${matchingRomance.perkLabel}`
+                    : dateCheck.reason}
+                </div>
+              </button>
+            )}
+
+            {zone.actionKind === 'minigame' &&
+              landmarkMiniGameId &&
+              landmarkMiniGameMeta &&
+              miniGameCheck && (
+                <button
+                  type="button"
+                  disabled={!miniGameCheck.ok}
+                  onClick={() => onStartMiniGame(landmarkMiniGameId, landmark)}
+                  className="text-left p-3.5 border-2 bg-fuchsia-950/35 hover:bg-fuchsia-900/45 border-fuchsia-400/80 text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="font-semibold text-sm">
+                      Play Mini-Game: {landmarkMiniGameMeta.title}
+                    </span>
+                    <span className="font-pixel text-[10px] text-fuchsia-300 shrink-0">
+                      SKILL BONUS
+                    </span>
+                  </div>
+                  <div className="text-xs text-fuchsia-200 mt-0.5">
+                    {landmarkMiniGameMeta.subtitle}
+                  </div>
+                  <div className="text-xs font-mono-num text-slate-300 mt-1">
+                    {miniGameCheck.ok
+                      ? `${landmarkMiniGameMeta.rewardPreview} · ${landmarkMiniGameMeta.hoursCost} hrs (${progress.dailyCaps.minigamesPlayed}/${DAILY_LIMITS.minigames} today)`
+                      : miniGameCheck.reason}
+                  </div>
+                </button>
+              )}
+
+            {zone.actionKind === 'luneta_unwind' && (
+              <button
+                type="button"
+                disabled={!unwindCheck.ok}
+                onClick={() => onQuickLandmarkAction('luneta_unwind', landmark)}
+                className="text-left p-3.5 border-2 bg-slate-900 hover:bg-emerald-950/50 border-slate-600 hover:border-emerald-400 text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <div className="font-semibold text-sm">
+                  Evening Stroll by Rizal Monument (Free)
+                </div>
+                <div className="text-xs font-mono-num text-emerald-300 mt-0.5">
+                  {unwindCheck.ok
+                    ? '+18 Energy · +6 Social · 1 hour (Max 1/day)'
+                    : unwindCheck.reason}
+                </div>
+              </button>
+            )}
+
+            {zone.actionKind === 'quest_hub' && (
+              <div className="bg-slate-950/80 border border-slate-700 p-3.5 text-xs text-slate-200 leading-relaxed">
+                This landmark station is open for active story milestones and campus errands. Check your top-left Quest Tracker to see when a semester mission brings you here!
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   // Landmark Hub Menu (Strict Anti-Cheat Caps + Physical Cross-City Side Hustles)
   const { landmark } = interaction;
   const bg = getBackgroundMeta(progress.profile.background);
@@ -444,8 +767,8 @@ export const LocationAndEventModal: React.FC<LocationAndEventModalProps> = ({
         </div>
 
         <div className="flex flex-col gap-2.5">
-          {/* Separate 3D School Campus Interior Entry */}
-          {landmark.id === 'ubelt_campus' && (
+          {/* Separate 3D Interior Entry */}
+          {landmark.id === 'ubelt_campus' ? (
             <button
               type="button"
               onClick={onEnterSchoolCampus}
@@ -456,6 +779,19 @@ export const LocationAndEventModal: React.FC<LocationAndEventModalProps> = ({
               </div>
               <div className="text-xs font-mono-num text-emerald-300 mt-0.5">
                 Explore Room 201, Registrar, Library, ₱55 Canteen &amp; Campus Classmates!
+              </div>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onEnterEstablishment(landmark.id)}
+              className="text-left p-3.5 border-2 bg-sky-950/55 hover:bg-sky-900/65 border-sky-400 text-white cursor-pointer"
+            >
+              <div className="font-semibold text-sm text-sky-200">
+                Walk Inside {landmark.shortName} (3D Interior Map)
+              </div>
+              <div className="text-xs font-mono-num text-sky-300 mt-0.5">
+                Explore true-to-scale rooms, stations, and local NPCs inside!
               </div>
             </button>
           )}

@@ -35,6 +35,16 @@ import {
   STILE_REGISTRAR,
   STILE_WALL,
 } from './schoolMap';
+import {
+  getInteriorMap,
+  InteriorMapDef,
+  ITILE_ACCENT,
+  ITILE_FENCE,
+  ITILE_OUTDOOR,
+  ITILE_PROP,
+  ITILE_WALL,
+  ITILE_WATER,
+} from './interiorMaps';
 import { STORY_QUESTS } from './storyData';
 import { StudentProgressState } from './types';
 import { WorldSimulation } from './worldEngine';
@@ -42,8 +52,13 @@ import { WorldSimulation } from './worldEngine';
 export class MinimapRenderer {
   private baseCanvas: HTMLCanvasElement;
   private schoolCanvas: HTMLCanvasElement;
+  private interiorCanvases = new Map<string, HTMLCanvasElement>();
+  private readonly mapW: number;
+  private readonly mapH: number;
 
   constructor(width = 140, height = 110) {
+    this.mapW = width;
+    this.mapH = height;
     this.baseCanvas = document.createElement('canvas');
     this.baseCanvas.width = width;
     this.baseCanvas.height = height;
@@ -53,6 +68,51 @@ export class MinimapRenderer {
     this.schoolCanvas.width = width;
     this.schoolCanvas.height = height;
     this.bakeSchoolBase(width, height);
+  }
+
+  private getInteriorCanvas(def: InteriorMapDef): HTMLCanvasElement {
+    const cached = this.interiorCanvases.get(def.landmarkId);
+    if (cached) return cached;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = this.mapW;
+    canvas.height = this.mapH;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.imageSmoothingEnabled = false;
+      const cw = this.mapW / def.cols;
+      const ch = this.mapH / def.rows;
+      for (let y = 0; y < def.rows; y++) {
+        for (let x = 0; x < def.cols; x++) {
+          const tile = def.grid[y * def.cols + x];
+          switch (tile) {
+            case ITILE_WALL:
+              ctx.fillStyle = def.trimColor;
+              break;
+            case ITILE_FENCE:
+              ctx.fillStyle = '#475569';
+              break;
+            case ITILE_PROP:
+              ctx.fillStyle = '#334155';
+              break;
+            case ITILE_OUTDOOR:
+              ctx.fillStyle = '#15803d';
+              break;
+            case ITILE_WATER:
+              ctx.fillStyle = '#0284c7';
+              break;
+            case ITILE_ACCENT:
+              ctx.fillStyle = def.accentColor;
+              break;
+            default:
+              ctx.fillStyle = def.floorColor;
+          }
+          ctx.fillRect(Math.floor(x * cw), Math.floor(y * ch), Math.ceil(cw), Math.ceil(ch));
+        }
+      }
+    }
+    this.interiorCanvases.set(def.landmarkId, canvas);
+    return canvas;
   }
 
   private bakeManilaBase(w: number, h: number): void {
@@ -191,6 +251,31 @@ export class MinimapRenderer {
       ctx.fillStyle = '#22c55e';
       ctx.fillRect(world.player.x * sx - 2, world.player.y * sy - 2, 4, 4);
       return;
+    }
+
+    if (world.activeMap === 'interior' && world.activeInteriorId) {
+      const def = getInteriorMap(world.activeInteriorId);
+      if (def) {
+        ctx.drawImage(this.getInteriorCanvas(def), 0, 0, w, h);
+        const sx = w / def.widthPx;
+        const sy = h / def.heightPx;
+
+        for (const z of def.zones) {
+          ctx.fillStyle = z.color;
+          ctx.fillRect(z.interactX * sx - 3, z.interactY * sy - 3, 6, 6);
+        }
+
+        for (const npc of world.interiorNpcs) {
+          ctx.fillStyle = '#fda4af';
+          ctx.fillRect(npc.x * sx - 2, npc.y * sy - 2, 4, 4);
+        }
+
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(world.player.x * sx - 3, world.player.y * sy - 3, 6, 6);
+        ctx.fillStyle = '#22c55e';
+        ctx.fillRect(world.player.x * sx - 2, world.player.y * sy - 2, 4, 4);
+        return;
+      }
     }
 
     ctx.drawImage(this.baseCanvas, 0, 0, w, h);

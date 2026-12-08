@@ -76,6 +76,9 @@ class ManilaAudioEngine {
   private station: RadioStationId = 'barangay_bit';
   private muted = false;
   private paused = false;
+  private masterVol = 0.75;
+  private musicVol = 0.55;
+  private sfxVol = 0.8;
   private step = 0;
   private timerId: number | null = null;
 
@@ -89,15 +92,15 @@ class ManilaAudioEngine {
       if (!AudioCtx) return null;
       this.ctx = new AudioCtx();
       this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = this.muted ? 0 : 0.45;
+      this.masterGain.gain.value = this.muted ? 0 : this.masterVol * 0.6;
       this.masterGain.connect(this.ctx.destination);
 
       this.musicGain = this.ctx.createGain();
-      this.musicGain.gain.value = 0.24;
+      this.musicGain.gain.value = this.musicVol * 0.44;
       this.musicGain.connect(this.masterGain);
 
       this.sfxGain = this.ctx.createGain();
-      this.sfxGain.gain.value = 0.55;
+      this.sfxGain.gain.value = this.sfxVol * 0.7;
       this.sfxGain.connect(this.masterGain);
     }
     if (this.ctx.state === 'suspended') {
@@ -111,10 +114,23 @@ class ManilaAudioEngine {
     this.startLoop();
   }
 
+  public applyVolumes(master: number, music: number, sfx: number, muted: boolean): void {
+    this.masterVol = Math.max(0, Math.min(1, master));
+    this.musicVol = Math.max(0, Math.min(1, music));
+    this.sfxVol = Math.max(0, Math.min(1, sfx));
+    this.muted = muted;
+    if (this.ctx) {
+      const t = this.ctx.currentTime;
+      this.masterGain?.gain.setTargetAtTime(this.muted ? 0 : this.masterVol * 0.6, t, 0.02);
+      this.musicGain?.gain.setTargetAtTime(this.musicVol * 0.44, t, 0.02);
+      this.sfxGain?.gain.setTargetAtTime(this.sfxVol * 0.7, t, 0.02);
+    }
+  }
+
   public setMuted(muted: boolean): void {
     this.muted = muted;
     if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(muted ? 0 : 0.45, this.ctx.currentTime, 0.02);
+      this.masterGain.gain.setTargetAtTime(muted ? 0 : this.masterVol * 0.6, this.ctx.currentTime, 0.02);
     }
   }
 

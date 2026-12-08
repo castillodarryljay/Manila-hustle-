@@ -34,6 +34,12 @@ import {
   SCHOOL_WIDTH,
   SCHOOL_ZONES,
 } from './schoolMap';
+import {
+  cloneInteriorNpcs,
+  getInteriorMap,
+  InteriorZone,
+  isInteriorPointSolid,
+} from './interiorMaps';
 import { computeMetroCongestion } from './simulation';
 import { audioEngine } from './audio';
 
@@ -66,11 +72,13 @@ export interface InputState {
 
 export interface WorldSimulation {
   activeMap: ActiveMapId;
+  activeInteriorId: string | null;
   savedManilaPos: { x: number; y: number };
   player: PlayerEntity;
   vehicles: VehicleEntity[];
   npcs: NpcEntity[];
   schoolNpcs: NpcEntity[];
+  interiorNpcs: NpcEntity[];
   lrtTrain: LrtTrainEntity;
   cameraX: number;
   cameraY: number;
@@ -85,6 +93,7 @@ export interface WorldSimulation {
   nearbyLandmark: Landmark | null;
   nearbyNpc: NpcEntity | null;
   nearbySchoolZone: SchoolZone | null;
+  nearbyInteriorZone: InteriorZone | null;
   timeAccumulatorSec: number;
   eventCooldownSec: number;
 }
@@ -510,6 +519,7 @@ export function createInitialWorld(): WorldSimulation {
 
   return {
     activeMap: 'manila',
+    activeInteriorId: null,
     savedManilaPos: { x: PLAYER_SPAWN.x, y: PLAYER_SPAWN.y },
     player: {
       x: PLAYER_SPAWN.x,
@@ -530,6 +540,7 @@ export function createInitialWorld(): WorldSimulation {
     vehicles,
     npcs: createManilaNpcs(),
     schoolNpcs: createSchoolNpcs(),
+    interiorNpcs: [],
     lrtTrain: {
       x: 37.5 * TILE_SIZE,
       y: 22 * TILE_SIZE,
@@ -549,6 +560,7 @@ export function createInitialWorld(): WorldSimulation {
     nearbyLandmark: null,
     nearbyNpc: null,
     nearbySchoolZone: null,
+    nearbyInteriorZone: null,
     timeAccumulatorSec: 0,
     eventCooldownSec: 145,
   };
@@ -566,6 +578,7 @@ export function enterSchoolMap(world: WorldSimulation): void {
   const campus = getLandmarkById('ubelt_campus');
   world.savedManilaPos = { x: campus.interactX, y: campus.interactY };
   world.activeMap = 'school';
+  world.activeInteriorId = null;
   world.player.x = SCHOOL_SPAWN.x;
   world.player.y = SCHOOL_SPAWN.y;
   world.player.zHeight = 0;
@@ -580,6 +593,7 @@ export function enterSchoolMap(world: WorldSimulation): void {
   world.nearbyVehicle = null;
   world.nearbyNpc = null;
   world.nearbySchoolZone = null;
+  world.nearbyInteriorZone = null;
 }
 
 /**
@@ -589,6 +603,7 @@ export function exitSchoolMap(world: WorldSimulation): void {
   if (world.activeMap === 'manila') return;
   const campus = getLandmarkById('ubelt_campus');
   world.activeMap = 'manila';
+  world.activeInteriorId = null;
   world.player.x = world.savedManilaPos.x || campus.interactX;
   world.player.y = world.savedManilaPos.y || campus.interactY;
   world.player.zHeight = 0;
@@ -603,6 +618,73 @@ export function exitSchoolMap(world: WorldSimulation): void {
   world.nearbyVehicle = null;
   world.nearbyNpc = null;
   world.nearbySchoolZone = null;
+  world.nearbyInteriorZone = null;
+}
+
+/**
+ * Transitions the player cleanly into any Metro Manila establishment's dedicated 3D interior map!
+ */
+export function enterEstablishmentMap(world: WorldSimulation, landmarkId: string): boolean {
+  if (landmarkId === 'ubelt_campus') {
+    enterSchoolMap(world);
+    return true;
+  }
+  const def = getInteriorMap(landmarkId);
+  if (!def) return false;
+  if (world.player.inVehicleId) {
+    exitPlayerVehicle(world);
+  }
+  const lm = getLandmarkById(landmarkId);
+  world.savedManilaPos = { x: lm.interactX, y: lm.interactY };
+  world.activeMap = 'interior';
+  world.activeInteriorId = landmarkId;
+  world.interiorNpcs = cloneInteriorNpcs(def);
+  world.player.x = def.spawnX;
+  world.player.y = def.spawnY;
+  world.player.zHeight = 0;
+  world.player.vx = 0;
+  world.player.vy = 0;
+  world.player.vz = 0;
+  world.player.facingX = 0;
+  world.player.facingY = -1; // Face North into the interior room/plaza!
+  world.cameraX = def.spawnX;
+  world.cameraY = def.spawnY;
+  world.nearbyLandmark = null;
+  world.nearbyVehicle = null;
+  world.nearbyNpc = null;
+  world.nearbySchoolZone = null;
+  world.nearbyInteriorZone = null;
+  return true;
+}
+
+/**
+ * Exits the current establishment 3D interior map back to its exact street entrance in Metro Manila!
+ */
+export function exitEstablishmentMap(world: WorldSimulation): void {
+  if (world.activeMap === 'school') {
+    exitSchoolMap(world);
+    return;
+  }
+  if (world.activeMap !== 'interior') return;
+  const lm = world.activeInteriorId ? getLandmarkById(world.activeInteriorId) : null;
+  world.activeMap = 'manila';
+  world.activeInteriorId = null;
+  world.interiorNpcs = [];
+  world.player.x = world.savedManilaPos.x || (lm ? lm.interactX : PLAYER_SPAWN.x);
+  world.player.y = world.savedManilaPos.y || (lm ? lm.interactY : PLAYER_SPAWN.y);
+  world.player.zHeight = 0;
+  world.player.vx = 0;
+  world.player.vy = 0;
+  world.player.vz = 0;
+  world.player.facingX = 0;
+  world.player.facingY = 1;
+  world.cameraX = world.player.x;
+  world.cameraY = world.player.y;
+  world.nearbyLandmark = lm;
+  world.nearbyVehicle = null;
+  world.nearbyNpc = null;
+  world.nearbySchoolZone = null;
+  world.nearbyInteriorZone = null;
 }
 
 /**
@@ -984,7 +1066,8 @@ export function stepWorldSimulation(
   onAdvanceHours: (hours: number) => void,
   onTriggerDynamicEvent: () => void,
   onInteractNpc?: (npc: NpcEntity) => void,
-  onInteractSchoolZone?: (zone: SchoolZone) => void
+  onInteractSchoolZone?: (zone: SchoolZone) => void,
+  onInteractInteriorZone?: (zone: InteriorZone, landmarkId: string) => void
 ): void {
   const dt = Math.min(rawDt, 0.05);
 
@@ -1122,6 +1205,129 @@ export function stepWorldSimulation(
 
     player.x = Math.max(TILE_SIZE * 1.2, Math.min(SCHOOL_WIDTH - TILE_SIZE * 1.2, player.x));
     player.y = Math.max(TILE_SIZE * 1.2, Math.min(SCHOOL_HEIGHT - TILE_SIZE * 1.2, player.y));
+
+    const camLerp = 1 - Math.exp(-8.5 * dt);
+    world.cameraX += (player.x - world.cameraX) * camLerp;
+    world.cameraY += (player.y - world.cameraY) * camLerp;
+    return;
+  }
+
+  // ======================================================
+  // SEPARATE INTERACTIVE 3D ESTABLISHMENT INTERIOR MODE
+  // ======================================================
+  if (world.activeMap === 'interior' && !isTitleTour) {
+    const def = getInteriorMap(world.activeInteriorId);
+    if (!def) {
+      exitEstablishmentMap(world);
+      return;
+    }
+
+    world.timeAccumulatorSec += dt;
+    if (world.timeAccumulatorSec >= 1.5) {
+      const hoursStep = world.timeAccumulatorSec / REAL_SECONDS_PER_GAME_HOUR;
+      world.timeAccumulatorSec = 0;
+      onAdvanceHours(hoursStep);
+    }
+
+    const player = world.player;
+    stepNpcCrowd(
+      world.interiorNpcs,
+      player,
+      dt,
+      (wx, wy, r) => isInteriorPointSolid(def, wx, wy, r),
+      []
+    );
+
+    let nearestZone: InteriorZone | null = null;
+    let nearestZoneDist = 54;
+    for (const z of def.zones) {
+      const d = Math.hypot(z.interactX - player.x, z.interactY - player.y);
+      if (d < nearestZoneDist) {
+        nearestZoneDist = d;
+        nearestZone = z;
+      }
+    }
+    world.nearbyInteriorZone = nearestZone;
+    world.nearbySchoolZone = null;
+    world.nearbyLandmark = null;
+    world.nearbyVehicle = null;
+
+    let nearestNpc: NpcEntity | null = null;
+    let nearestNpcDist = 42;
+    for (const npc of world.interiorNpcs) {
+      const d = Math.hypot(npc.x - player.x, npc.y - player.y);
+      if (d < nearestNpcDist) {
+        nearestNpcDist = d;
+        nearestNpc = npc;
+      }
+    }
+    world.nearbyNpc = nearestNpc;
+
+    if (input.interactJustPressed) {
+      if (nearestZone && (!nearestNpc || nearestZoneDist <= nearestNpcDist + 10)) {
+        audioEngine.playClick();
+        onInteractInteriorZone?.(nearestZone, def.landmarkId);
+        return;
+      } else if (nearestNpc) {
+        audioEngine.playClick();
+        onInteractNpc?.(nearestNpc);
+        return;
+      }
+    }
+
+    const rawRight = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+    const rawFwd = (input.up ? 1 : 0) - (input.down ? 1 : 0);
+    const { ix, iy } = projectInputByCamera(
+      rawFwd,
+      rawRight,
+      input.camFwdX ?? 0,
+      input.camFwdY ?? -1
+    );
+
+    const landed = stepPlayerJumpPhysics(player, input.jumpJustPressed, dt);
+    if (input.jumpJustPressed && player.vz > 100) {
+      audioEngine.playClick();
+    }
+    if (landed) {
+      for (let k = 0; k < 4; k++) {
+        spawnParticle(
+          world,
+          player.x,
+          player.y,
+          (Math.random() - 0.5) * 40,
+          (Math.random() - 0.5) * 40,
+          0.26,
+          2,
+          '#e2e8f0',
+          2,
+          18
+        );
+      }
+    }
+
+    const indoorWalkSpeed = 114;
+    if (ix !== 0 || iy !== 0) {
+      const mag = Math.hypot(ix, iy);
+      const nx = ix / mag;
+      const ny = iy / mag;
+      player.facingX = nx;
+      player.facingY = ny;
+      const nextX = player.x + nx * indoorWalkSpeed * dt;
+      const nextY = player.y + ny * indoorWalkSpeed * dt;
+      let moved = 0;
+      if (!isInteriorPointSolid(def, nextX, player.y, 7)) {
+        moved += Math.abs(nextX - player.x);
+        player.x = nextX;
+      }
+      if (!isInteriorPointSolid(def, player.x, nextY, 7)) {
+        moved += Math.abs(nextY - player.y);
+        player.y = nextY;
+      }
+      player.walkDist += moved;
+    }
+
+    player.x = Math.max(TILE_SIZE * 1.15, Math.min(def.widthPx - TILE_SIZE * 1.15, player.x));
+    player.y = Math.max(TILE_SIZE * 1.15, Math.min(def.heightPx - TILE_SIZE * 0.65, player.y));
 
     const camLerp = 1 - Math.exp(-8.5 * dt);
     world.cameraX += (player.x - world.cameraX) * camLerp;

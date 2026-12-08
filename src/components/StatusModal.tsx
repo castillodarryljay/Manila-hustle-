@@ -7,6 +7,8 @@ interface StatusModalProps {
   endSnapshot: EndRunSnapshot | null;
   onResume: () => void;
   onSaveGame: () => void;
+  onOpenSettings: () => void;
+  onOpenWardrobe: () => void;
   onRestart: () => void;
   onReturnTitle: () => void;
 }
@@ -16,6 +18,8 @@ export const StatusModal: React.FC<StatusModalProps> = ({
   endSnapshot,
   onResume,
   onSaveGame,
+  onOpenSettings,
+  onOpenWardrobe,
   onRestart,
   onReturnTitle,
 }) => {
@@ -45,6 +49,22 @@ export const StatusModal: React.FC<StatusModalProps> = ({
             >
               Resume Semester
             </button>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                className="pixel-btn bg-slate-800 hover:bg-slate-700 text-amber-200 border-amber-500/70 font-pixel text-xs py-2.5 cursor-pointer"
+              >
+                Settings
+              </button>
+              <button
+                type="button"
+                onClick={onOpenWardrobe}
+                className="pixel-btn bg-slate-800 hover:bg-slate-700 text-sky-200 border-sky-500/70 font-pixel text-xs py-2.5 cursor-pointer"
+              >
+                Wardrobe
+              </button>
+            </div>
             <button
               type="button"
               onClick={onSaveGame}

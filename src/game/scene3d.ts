@@ -25,6 +25,14 @@ import { STORY_QUESTS } from './storyData';
 import { createManilaTexturePack, ManilaTexturePack } from './textures3d';
 import { buildSchoolCampus3D } from './schoolScene3d';
 import { getSchoolTileAt, isSchoolTileSolid, SCHOOL_ZONES } from './schoolMap';
+import {
+  getInteriorMap,
+  getInteriorTileAt,
+  InteriorMapDef,
+  isInteriorTileSolid,
+} from './interiorMaps';
+import { buildEstablishmentInterior3D } from './interiorScene3d';
+import { GameSettings, DEFAULT_SETTINGS } from './settings';
 import { HUMAN_EYE_HEIGHT_M, TILE_M, WORLD_SCALE } from './scale3d';
 import {
   ActiveMapId,
@@ -59,8 +67,16 @@ interface StudentRig {
   leftArm: THREE.Mesh;
   rightArm: THREE.Mesh;
   torsoMat: THREE.MeshStandardMaterial;
+  pantsMat: THREE.MeshStandardMaterial;
+  bagMat: THREE.MeshStandardMaterial;
   skinMat: THREE.MeshStandardMaterial;
   hairMat: THREE.MeshStandardMaterial;
+  hairTop: THREE.Mesh;
+  hairBack: THREE.Mesh;
+  hairSpikes: THREE.Group;
+  glassesGroup: THREE.Group;
+  capGroup: THREE.Group;
+  headbandMesh: THREE.Mesh;
   contactShadow: THREE.Mesh;
 }
 
@@ -116,9 +132,11 @@ export class Manila3DScene {
   private readonly streetlampBulbMat: THREE.MeshStandardMaterial;
   private readonly windowGlowMat: THREE.MeshStandardMaterial;
 
-  // Dual World Roots (Instantaneous <1ms switching between Metro Manila & U-Belt Campus Interior!)
+  // Multi-World Roots (Instantaneous switching between Metro Manila, School Campus & all 13 Establishment Interiors!)
   private readonly manilaRoot: THREE.Group;
   private readonly schoolRoot: THREE.Group;
+  private readonly interiorRoots = new Map<string, THREE.Group>();
+  private readonly interiorNpcRigs = new Map<string, Map<string, NpcRig>>();
 
   // Dynamic entity rigs
   private readonly studentRig: StudentRig;
@@ -132,7 +150,7 @@ export class Manila3DScene {
   private readonly scratchTargetPos = new THREE.Vector3();
   private readonly scratchTargetLook = new THREE.Vector3();
 
-  // Camera state
+  // Camera & live user settings state
   private camPos = new THREE.Vector3(176, 5.2, 28);
   private camLook = new THREE.Vector3(192, 1.7, 34);
   // Start facing East-Southeast down open España Blvd: frames Student, parked Sarao Jeepney & U-Belt Clocktower!
@@ -145,6 +163,8 @@ export class Manila3DScene {
   private wasTitleTour = true;
   private lastCameraMode: CameraMode = 'chase';
   private lastActiveMap: ActiveMapId = 'manila';
+  private lastInteriorId: string | null = null;
+  private settings: GameSettings = { ...DEFAULT_SETTINGS };
   private elapsed = 0;
   private contextLost = false;
 
@@ -280,7 +300,7 @@ export class Manila3DScene {
     this.hustleBeaconRing = hustleBeacon.ring;
     this.hustleBeaconBeam = hustleBeacon.beam;
     this.hustleBeaconGroup.visible = false;
-    this.manilaRoot.add(this.hustleBeaconGroup);
+    this.scene.add(this.hustleBeaconGroup);
 
     this.studentRig = this.buildStudentRig();
     this.scene.add(this.studentRig.root);
@@ -292,6 +312,16 @@ export class Manila3DScene {
     this.particleMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.particleMesh.frustumCulled = false;
     this.scene.add(this.particleMesh);
+  }
+
+  public applySceneSettings(next: GameSettings): void {
+    this.settings = { ...next };
+    if (!this.isSoftwareGl) {
+      const cap = next.graphicsQuality === 'low' ? 1 : next.graphicsQuality === 'medium' ? 1.5 : 2;
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, cap));
+      this.renderer.shadowMap.enabled = next.graphicsQuality !== 'low';
+      this.sunLight.castShadow = next.graphicsQuality !== 'low';
+    }
   }
 
   public getCameraForwardXZ(): { x: number; z: number } {
@@ -1229,6 +1259,58 @@ export class Manila3DScene {
     hairBack.position.set(-0.17, 1.48, 0);
     bodyGroup.add(hairBack);
 
+    // Extra Spiky Hair Crest (shown when hairStyle === 'spiky')
+    const hairSpikes = new THREE.Group();
+    for (const [sx, sy, sz] of [
+      [0.06, 1.72, -0.09],
+      [0.08, 1.75, 0],
+      [0.06, 1.72, 0.09],
+      [-0.08, 1.71, 0],
+    ]) {
+      const spike = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.14, 0.09), hairMat);
+      spike.position.set(sx, sy, sz);
+      hairSpikes.add(spike);
+    }
+    hairSpikes.visible = false;
+    bodyGroup.add(hairSpikes);
+
+    // Accessories: Glasses, Cap, Headband (toggled cleanly by syncStudentAppearance!)
+    const glassesGroup = new THREE.Group();
+    const frameMat = new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.3, metalness: 0.5 });
+    const lensMat = new THREE.MeshStandardMaterial({ color: '#bae6fd', roughness: 0.1, metalness: 0.2, transparent: true, opacity: 0.55 });
+    for (const gz of [-0.085, 0.085]) {
+      const rim = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.09, 0.11), frameMat);
+      rim.position.set(0.19, 1.44, gz);
+      glassesGroup.add(rim);
+      const lens = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.06, 0.08), lensMat);
+      lens.position.set(0.192, 1.44, gz);
+      glassesGroup.add(lens);
+    }
+    const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.025, 0.07), frameMat);
+    bridge.position.set(0.19, 1.45, 0);
+    glassesGroup.add(bridge);
+    glassesGroup.visible = false;
+    bodyGroup.add(glassesGroup);
+
+    const capGroup = new THREE.Group();
+    const capMat = new THREE.MeshStandardMaterial({ color: '#dc2626', roughness: 0.65 });
+    const capCrown = new THREE.Mesh(new THREE.BoxGeometry(0.43, 0.13, 0.43), capMat);
+    capCrown.position.set(0, 1.66, 0);
+    capGroup.add(capCrown);
+    const capBrim = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.04, 0.4), capMat);
+    capBrim.position.set(0.24, 1.61, 0);
+    capGroup.add(capBrim);
+    capGroup.visible = false;
+    bodyGroup.add(capGroup);
+
+    const headbandMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.42, 0.07, 0.42),
+      new THREE.MeshStandardMaterial({ color: '#facc15', roughness: 0.6 })
+    );
+    headbandMesh.position.set(0, 1.56, 0);
+    headbandMesh.visible = false;
+    bodyGroup.add(headbandMesh);
+
     const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.06, 0.05), eyeMat);
     eyeL.position.set(0.17, 1.44, -0.08);
     const eyeR = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.06, 0.05), eyeMat);
@@ -1243,8 +1325,16 @@ export class Manila3DScene {
       leftArm,
       rightArm,
       torsoMat,
+      pantsMat,
+      bagMat,
       skinMat,
       hairMat,
+      hairTop,
+      hairBack,
+      hairSpikes,
+      glassesGroup,
+      capGroup,
+      headbandMesh,
       contactShadow,
     };
   }
@@ -1253,6 +1343,36 @@ export class Manila3DScene {
     this.studentRig.skinMat.color.set(profile.skinTone);
     this.studentRig.hairMat.color.set(profile.hairColor);
     this.studentRig.torsoMat.color.set(profile.outfitColor);
+    this.studentRig.pantsMat.color.set(profile.pantsColor ?? '#1e293b');
+    this.studentRig.bagMat.color.set(profile.backpackColor ?? '#f59e0b');
+
+    const style = profile.hairStyle ?? 'classic';
+    this.studentRig.hairSpikes.visible = style === 'spiky';
+    if (style === 'long') {
+      this.studentRig.hairTop.scale.set(1.04, 1.05, 1.08);
+      this.studentRig.hairBack.scale.set(1.2, 2.05, 1.08);
+      this.studentRig.hairBack.position.set(-0.18, 1.32, 0);
+      this.studentRig.hairBack.visible = true;
+    } else if (style === 'bob') {
+      this.studentRig.hairTop.scale.set(1.08, 1.08, 1.12);
+      this.studentRig.hairBack.scale.set(1.15, 1.42, 1.12);
+      this.studentRig.hairBack.position.set(-0.17, 1.42, 0);
+      this.studentRig.hairBack.visible = true;
+    } else if (style === 'fade') {
+      this.studentRig.hairTop.scale.set(0.95, 0.72, 0.95);
+      this.studentRig.hairBack.visible = false;
+    } else {
+      // classic or spiky base
+      this.studentRig.hairTop.scale.set(1, 1, 1);
+      this.studentRig.hairBack.scale.set(1, 1, 1);
+      this.studentRig.hairBack.position.set(-0.17, 1.48, 0);
+      this.studentRig.hairBack.visible = true;
+    }
+
+    const acc = profile.accessory ?? 'none';
+    this.studentRig.glassesGroup.visible = acc === 'glasses';
+    this.studentRig.capGroup.visible = acc === 'cap';
+    this.studentRig.headbandMesh.visible = acc === 'headband';
   }
 
   /**
@@ -1677,6 +1797,17 @@ export class Manila3DScene {
     this.floodMesh.visible = this.floodMat.opacity > 0.03;
   }
 
+  private ensureInteriorRoot(def: InteriorMapDef): THREE.Group {
+    let root = this.interiorRoots.get(def.landmarkId);
+    if (!root) {
+      root = buildEstablishmentInterior3D(def, this.textures, this.isSoftwareGl);
+      root.visible = false;
+      this.scene.add(root);
+      this.interiorRoots.set(def.landmarkId, root);
+    }
+    return root;
+  }
+
   public render(
     world: WorldSimulation,
     progress: StudentProgressState,
@@ -1689,10 +1820,107 @@ export class Manila3DScene {
     this.elapsed += clampedDt;
 
     const inSchool = world.activeMap === 'school' && !isTitleTour;
-    this.manilaRoot.visible = !inSchool;
-    this.schoolRoot.visible = inSchool;
+    const activeInteriorDef =
+      world.activeMap === 'interior' && !isTitleTour
+        ? getInteriorMap(world.activeInteriorId)
+        : null;
+    const inInterior = Boolean(activeInteriorDef);
 
-    if (inSchool) {
+    this.manilaRoot.visible = !inSchool && !inInterior;
+    this.schoolRoot.visible = inSchool;
+    this.interiorRoots.forEach((grp, id) => {
+      grp.visible = inInterior && activeInteriorDef?.landmarkId === id;
+    });
+
+    if (inInterior && activeInteriorDef) {
+      const root = this.ensureInteriorRoot(activeInteriorDef);
+      root.visible = true;
+
+      // Cohesive themed lighting inside each establishment (warm cozy interior vs bright sunlit open-air plaza!)
+      (this.scene.background as THREE.Color).set(activeInteriorDef.skyColor);
+      if (this.scene.fog instanceof THREE.Fog) {
+        this.scene.fog.color.set(activeInteriorDef.skyColor);
+        this.scene.fog.near = activeInteriorDef.openAir ? 75 : 55;
+        this.scene.fog.far = activeInteriorDef.openAir ? 220 : 145;
+      }
+      this.sunLight.intensity = activeInteriorDef.openAir ? 1.95 : 1.9;
+      this.sunLight.color.set(activeInteriorDef.theme === 'baywalk' ? '#fed7aa' : '#fff7ed');
+      this.hemiLight.intensity = activeInteriorDef.openAir ? 0.95 : 1.38;
+      this.ambientNightGlow.intensity = activeInteriorDef.openAir ? 0.4 : 0.95;
+
+      // Sync Indoor Human NPCs!
+      let npcMap = this.interiorNpcRigs.get(activeInteriorDef.landmarkId);
+      if (!npcMap) {
+        npcMap = new Map<string, NpcRig>();
+        this.interiorNpcRigs.set(activeInteriorDef.landmarkId, npcMap);
+      }
+      this.syncNpcList(world.interiorNpcs, npcMap, root);
+
+      // Position Golden Quest Beacon on matching interior station if active quest targets this establishment!
+      const quest = STORY_QUESTS[progress.storyIndex];
+      if (quest && quest.targetLandmarkId === activeInteriorDef.landmarkId) {
+        const matchZone =
+          activeInteriorDef.zones.find((z) =>
+            quest.actionType === 'sleep'
+              ? z.actionKind === 'dorm_sleep'
+              : quest.actionType === 'wakeup'
+              ? z.actionKind === 'dorm_study'
+              : quest.actionType === 'study_quiz'
+              ? z.actionKind === 'campus_class' || z.actionKind === 'dorm_study'
+              : quest.actionType === 'hangout'
+              ? z.actionKind === 'romance_date'
+              : quest.miniGameId
+              ? z.actionKind === 'minigame'
+              : z.actionKind !== 'exit_door' && z.actionKind !== 'wardrobe'
+          ) ?? activeInteriorDef.zones.find((z) => z.actionKind !== 'exit_door');
+
+        if (matchZone) {
+          this.beaconGroup.visible = true;
+          this.beaconGroup.position.set(
+            matchZone.interactX * WORLD_SCALE,
+            0,
+            matchZone.interactY * WORLD_SCALE
+          );
+          const pulse = 1 + Math.sin(this.elapsed * 4.5) * 0.16;
+          this.beaconRing.scale.set(pulse, pulse, 1);
+          this.beaconRing.rotation.z = this.elapsed * 1.4;
+          this.beaconBeam.rotation.y = this.elapsed * 0.8;
+        } else {
+          this.beaconGroup.visible = false;
+        }
+      } else {
+        this.beaconGroup.visible = false;
+      }
+
+      // Position Cyan Side-Hustle Beacon on counter if player is carrying a delivery for this establishment!
+      if (
+        progress.activeHustle &&
+        progress.activeHustle.dropoffLandmarkId === activeInteriorDef.landmarkId
+      ) {
+        const dropZone =
+          activeInteriorDef.zones.find(
+            (z) =>
+              z.actionKind === 'side_hustle' ||
+              z.actionKind === 'quest_hub' ||
+              z.actionKind === 'campus_tuition' ||
+              z.actionKind === 'eat_meal'
+          ) ?? activeInteriorDef.zones.find((z) => z.actionKind !== 'exit_door');
+        if (dropZone) {
+          this.hustleBeaconGroup.visible = true;
+          this.hustleBeaconGroup.position.set(
+            dropZone.interactX * WORLD_SCALE,
+            0,
+            dropZone.interactY * WORLD_SCALE
+          );
+          const hPulse = 1 + Math.sin(this.elapsed * 5.2 + 1.1) * 0.18;
+          this.hustleBeaconRing.scale.set(hPulse, hPulse, 1);
+          this.hustleBeaconRing.rotation.z = -this.elapsed * 1.6;
+          this.hustleBeaconBeam.rotation.y = -this.elapsed * 0.9;
+        }
+      } else {
+        this.hustleBeaconGroup.visible = false;
+      }
+    } else if (inSchool) {
       // Bright, warm sunlit Philippine university courtyard lighting inside U-Belt Campus!
       (this.scene.background as THREE.Color).set('#93c5fd');
       if (this.scene.fog instanceof THREE.Fog) {
@@ -1729,6 +1957,7 @@ export class Manila3DScene {
       } else {
         this.beaconGroup.visible = false;
       }
+      this.hustleBeaconGroup.visible = false;
     } else {
       this.updateAtmosphere(progress, world.lightningFlash, clampedDt);
 
@@ -1872,13 +2101,20 @@ export class Manila3DScene {
     xM: number,
     yM: number,
     zM: number,
-    activeMap: ActiveMapId
+    activeMap: ActiveMapId,
+    activeInteriorId: string | null
   ): boolean {
     const tx = Math.floor(xM / TILE_M);
     const ty = Math.floor(zM / TILE_M);
     if (activeMap === 'school') {
       if (yM > 7.6) return false;
       return isSchoolTileSolid(getSchoolTileAt(tx, ty));
+    }
+    if (activeMap === 'interior' && activeInteriorId) {
+      if (yM > 5.0) return false;
+      const def = getInteriorMap(activeInteriorId);
+      if (!def) return false;
+      return isInteriorTileSolid(getInteriorTileAt(def, tx, ty));
     }
     if (yM > 22.0) return false;
     return getTileAt(tx, ty) === TILE_BUILDING;
@@ -1889,23 +2125,22 @@ export class Manila3DScene {
     anchorY: number,
     anchorZ: number,
     desiredPos: THREE.Vector3,
-    activeMap: ActiveMapId
+    activeMap: ActiveMapId,
+    activeInteriorId: string | null
   ): void {
-    // Check 6 sample points along the ray from player/vehicle to camera;
-    // if a building/wall blocks the camera, pull cleanly closer and lift slightly above clutter!
     const samples = 6;
     for (let i = 1; i <= samples; i++) {
       const t = i / samples;
       const sx = anchorX + (desiredPos.x - anchorX) * t;
       const sy = anchorY + (desiredPos.y - anchorY) * t;
       const sz = anchorZ + (desiredPos.z - anchorZ) * t;
-      if (this.isCameraPosInsideBuilding(sx, sy, sz, activeMap)) {
+      if (this.isCameraPosInsideBuilding(sx, sy, sz, activeMap, activeInteriorId)) {
         const safeT = Math.max(0.36, (i - 1) / samples);
         desiredPos.x = anchorX + (desiredPos.x - anchorX) * safeT;
         desiredPos.z = anchorZ + (desiredPos.z - anchorZ) * safeT;
         desiredPos.y = Math.max(
           desiredPos.y,
-          (activeMap === 'school' ? 5.8 : 7.2) + (1 - safeT) * 4.2
+          (activeMap === 'manila' ? 7.2 : 5.4) + (1 - safeT) * 3.8
         );
         return;
       }
@@ -1922,8 +2157,18 @@ export class Manila3DScene {
     inVehicle: boolean
   ): void {
     this.lastSwipeTime = this.elapsed;
+    const sens = this.settings.lookSensitivity;
+    const ySign = this.settings.invertLookY ? 1 : -1;
     if (cameraMode === 'isometric') {
-      const next = applyCameraSwipeDelta(this.isoYaw, this.lookPitch, deltaX, -deltaY, -0.25, 0.35, 0.006);
+      const next = applyCameraSwipeDelta(
+        this.isoYaw,
+        this.lookPitch,
+        deltaX,
+        deltaY * ySign,
+        -0.25,
+        0.35,
+        0.006 * sens
+      );
       this.isoYaw = next.yaw;
       this.lookPitch = next.pitch;
       return;
@@ -1936,10 +2181,10 @@ export class Manila3DScene {
         this.vehicleLookOffset,
         this.lookPitch,
         deltaX,
-        -deltaY,
+        deltaY * ySign,
         minP,
         maxP,
-        0.0068
+        0.0068 * sens
       );
       this.vehicleLookOffset = next.yaw;
       this.lookPitch = next.pitch;
@@ -1950,10 +2195,10 @@ export class Manila3DScene {
         this.chaseYaw,
         this.lookPitch,
         deltaX,
-        -deltaY,
+        deltaY * ySign,
         minP,
         maxP,
-        0.0068
+        0.0068 * sens
       );
       this.chaseYaw = next.yaw;
       this.lookPitch = next.pitch;
@@ -1968,10 +2213,13 @@ export class Manila3DScene {
   ): void {
     const targetPos = this.scratchTargetPos;
     const targetLook = this.scratchTargetLook;
-    let targetFov = 48;
-    const mapChanged = this.lastActiveMap !== world.activeMap;
-    if (mapChanged && world.activeMap === 'school') {
-      // Face straight North into the grand Campus Quad, 16.5m Flagpole & Neoclassical Admin Building!
+    const fovDelta = this.settings.fovBase - 50;
+    let targetFov = 48 + fovDelta;
+    const mapChanged =
+      this.lastActiveMap !== world.activeMap ||
+      this.lastInteriorId !== world.activeInteriorId;
+    if (mapChanged && (world.activeMap === 'school' || world.activeMap === 'interior')) {
+      // Face straight North into the Campus Quad or Establishment Interior!
       this.chaseYaw = -Math.PI / 2;
       this.lookPitch = 0.05;
       this.isoYaw = -Math.PI / 2;
@@ -1981,12 +2229,12 @@ export class Manila3DScene {
     this.wasTitleTour = isTitleTour;
     this.lastCameraMode = cameraMode;
     this.lastActiveMap = world.activeMap;
+    this.lastInteriorId = world.activeInteriorId;
 
     const activeVeh = world.player.inVehicleId
       ? world.vehicles.find((v) => v.id === world.player.inVehicleId) ?? null
       : null;
 
-    // Gentle auto-recenter for vehicle free-look offset after 2.4s of active driving without swiping
     if (activeVeh && activeVeh.speed > 45 && this.elapsed - this.lastSwipeTime > 2.4) {
       this.vehicleLookOffset *= Math.exp(-2.8 * dt);
     } else if (!activeVeh) {
@@ -1994,7 +2242,6 @@ export class Manila3DScene {
     }
 
     if (isTitleTour) {
-      // Sweeping low-altitude 3D aerial tour across true-scale Metro Manila landmarks
       const cx = world.cameraX * WORLD_SCALE;
       const cz = world.cameraY * WORLD_SCALE;
       const orbitAng = this.elapsed * 0.18;
@@ -2007,7 +2254,6 @@ export class Manila3DScene {
       targetFov = 46;
       this.cameraForwardXZ = { x: 0, z: -1 };
     } else if (cameraMode === 'pov') {
-      // TRUE FIRST-PERSON POV CAMERA (1.54m Human Eye-Level OR Vehicle Windshield Dashcam POV!)
       if (activeVeh) {
         this.chaseYaw = activeVeh.angle;
         const lookYaw = activeVeh.angle + this.vehicleLookOffset;
@@ -2019,7 +2265,6 @@ export class Manila3DScene {
         const vz = activeVeh.y * WORLD_SCALE;
         const speedFrac = Math.min(1, activeVeh.speed / Math.max(1, activeVeh.maxSpeed));
 
-        // Position cleanly at front windshield looking out over the gleaming chrome Sarao Jeepney hood!
         const forwardOff =
           activeVeh.kind === 'jeepney'
             ? 1.24
@@ -2046,7 +2291,7 @@ export class Manila3DScene {
           Math.max(0.25, targetPos.y + Math.sin(pitchTotal) * 18),
           targetPos.z + lfz * cosP * 18
         );
-        targetFov = 68 + speedFrac * 7 + (activeVeh.drifting ? 4 : 0);
+        targetFov = Math.min(85, 68 + fovDelta * 0.6 + speedFrac * 7 + (activeVeh.drifting ? 4 : 0));
         this.cameraForwardXZ = { x: lfx, z: lfz };
       } else {
         const px = world.player.x * WORLD_SCALE;
@@ -2065,12 +2310,11 @@ export class Manila3DScene {
           Math.max(0.15, eyeY + Math.sin(this.lookPitch) * 16),
           pz + fz * cosP * 16
         );
-        targetFov = 66;
+        targetFov = Math.min(82, 66 + fovDelta * 0.6);
         this.cameraForwardXZ = { x: fx, z: fz };
       }
     } else if (cameraMode === 'chase') {
       if (activeVeh) {
-        // Dynamic 3D GTA Third-Person Chase Cam behind true-scale 5.6m Jeepney/Taxi + 360° Swipe Look!
         let diff = activeVeh.angle - this.chaseYaw;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
@@ -2086,37 +2330,53 @@ export class Manila3DScene {
         const camDist = 11.4 + speedFrac * 2.8;
         const camHeight = Math.max(3.0, Math.min(11.5, 5.8 + speedFrac * 0.6 - this.lookPitch * 5.2));
         targetPos.set(vx - fx * camDist, camHeight, vz - fz * camDist);
-        this.resolveCameraOcclusion(vx, 1.8, vz, targetPos, world.activeMap);
+        this.resolveCameraOcclusion(
+          vx,
+          1.8,
+          vz,
+          targetPos,
+          world.activeMap,
+          world.activeInteriorId
+        );
         targetLook.set(vx + fx * 8.5, 2.0 + this.lookPitch * 4.8, vz + fz * 8.5);
-        targetFov = 50 + speedFrac * 8 + (activeVeh.drifting ? 4 : 0);
+        targetFov = Math.min(80, 50 + fovDelta + speedFrac * 8 + (activeVeh.drifting ? 4 : 0));
         this.cameraForwardXZ = { x: fx, z: fz };
       } else {
-        // Third-person over-the-shoulder 3D Chase view behind the 1.70m human student with 360° swipe orbit!
         const px = world.player.x * WORLD_SCALE;
         const pz = world.player.y * WORLD_SCALE;
         const py = world.player.zHeight * WORLD_SCALE;
         const fx = Math.cos(this.chaseYaw);
         const fz = Math.sin(this.chaseYaw);
 
-        const camDist = world.activeMap === 'school' ? 7.2 : 7.6;
-        const camHeight = Math.max(2.1, Math.min(9.0, 4.3 + py * 0.45 - this.lookPitch * 4.2));
+        const camDist =
+          world.activeMap === 'interior' ? 6.4 : world.activeMap === 'school' ? 7.2 : 7.6;
+        const camHeight = Math.max(2.1, Math.min(9.0, 4.2 + py * 0.45 - this.lookPitch * 4.2));
         targetPos.set(px - fx * camDist, camHeight, pz - fz * camDist);
-        this.resolveCameraOcclusion(px, 1.4 + py, pz, targetPos, world.activeMap);
+        this.resolveCameraOcclusion(
+          px,
+          1.4 + py,
+          pz,
+          targetPos,
+          world.activeMap,
+          world.activeInteriorId
+        );
         targetLook.set(px + fx * 7.2, 1.65 + py * 0.35 + this.lookPitch * 4.5, pz + fz * 7.2);
-        targetFov = 50;
+        targetFov = Math.min(76, 50 + fovDelta);
         this.cameraForwardXZ = { x: fx, z: fz };
       }
     } else {
-      // High-Angle 3D Isometric GTA Diorama View (360° swipe-rotatable around the player!)
       const px = world.player.x * WORLD_SCALE;
       const pz = world.player.y * WORLD_SCALE;
       const fx = Math.cos(this.isoYaw);
       const fz = Math.sin(this.isoYaw);
-      const isoDist = 22.0;
-      const isoHeight = Math.max(28.0, Math.min(48.0, 38.0 - this.lookPitch * 12.0));
+      const isoDist = world.activeMap === 'interior' ? 16.0 : 22.0;
+      const isoHeight = Math.max(
+        22.0,
+        Math.min(48.0, (world.activeMap === 'interior' ? 28.0 : 38.0) - this.lookPitch * 12.0)
+      );
       targetPos.set(px - fx * isoDist, isoHeight, pz - fz * isoDist);
       targetLook.set(px + fx * 2.0, 1.2, pz + fz * 2.0);
-      targetFov = 42;
+      targetFov = Math.min(62, 42 + fovDelta * 0.5);
       this.cameraForwardXZ = { x: fx, z: fz };
     }
 

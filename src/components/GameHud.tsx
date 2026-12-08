@@ -3,12 +3,19 @@ import { HudSnapshot } from '../game/types';
 import { formatManilaTime } from '../game/simulation';
 import { RADIO_STATIONS } from '../game/audio';
 
+import { TouchPadSize } from '../game/settings';
+
 interface GameHudProps {
   hud: HudSnapshot;
   minimapCanvasRef: React.RefObject<HTMLCanvasElement | null>;
   toastMessage: string | null;
+  showMinimap: boolean;
+  touchPadSize: TouchPadSize;
+  updateAvailable: boolean;
   onOpenMap: () => void;
   onOpenDashboard: () => void;
+  onOpenSettings: () => void;
+  onQuickExitInterior: () => void;
   onToggleCamera: () => void;
   onCycleRadio: () => void;
   onToggleMute: () => void;
@@ -30,8 +37,13 @@ export const GameHud: React.FC<GameHudProps> = ({
   hud,
   minimapCanvasRef,
   toastMessage,
+  showMinimap,
+  touchPadSize,
+  updateAvailable,
   onOpenMap,
   onOpenDashboard,
+  onOpenSettings,
+  onQuickExitInterior,
   onToggleCamera,
   onCycleRadio,
   onToggleMute,
@@ -221,6 +233,23 @@ export const GameHud: React.FC<GameHudProps> = ({
             <button
               type="button"
               tabIndex={-1}
+              aria-label="Open Game Settings"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onOpenSettings();
+              }}
+              className="relative pixel-btn bg-slate-900/95 hover:bg-slate-800 text-amber-200 border-slate-500 w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center cursor-pointer shrink-0"
+            >
+              <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-current" aria-hidden="true">
+                <path d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.48.41l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87a.48.48 0 0 0 .12.61l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z" />
+              </svg>
+              {updateAvailable && (
+                <span className="absolute -top-0.5 -right-0.5 w-2 h-2 bg-emerald-400 animate-pulse" />
+              )}
+            </button>
+            <button
+              type="button"
+              tabIndex={-1}
               aria-label="Pause game"
               onClick={(e) => {
                 e.currentTarget.blur();
@@ -329,7 +358,15 @@ export const GameHud: React.FC<GameHudProps> = ({
           )}
 
           {showTouchPad && (
-            <div className="grid grid-cols-3 gap-1 w-32 h-32 select-none touch-none">
+            <div
+              className={`grid grid-cols-3 gap-1 select-none touch-none ${
+                touchPadSize === 'compact'
+                  ? 'w-28 h-28'
+                  : touchPadSize === 'large'
+                  ? 'w-36 h-36'
+                  : 'w-32 h-32'
+              }`}
+            >
               <div />
               <button
                 type="button"
@@ -370,29 +407,49 @@ export const GameHud: React.FC<GameHudProps> = ({
             </div>
           )}
 
-          <div className="pixel-panel px-2.5 py-1.5 text-[11px] font-mono-num">
-            <div className="text-white font-semibold">
-              {hud.streetName} · {hud.districtName}
+          <div className="flex items-end gap-1.5 flex-wrap">
+            <div className="pixel-panel px-2.5 py-1.5 text-[11px] font-mono-num">
+              <div className="text-white font-semibold">
+                {hud.streetName} · {hud.districtName}
+              </div>
+              <div className="text-slate-300 text-[10px] flex items-center gap-1.5 flex-wrap">
+                {hud.activeMap === 'school' ? (
+                  <span className="text-emerald-300">
+                    Campus Interior · Walk to Rooms &amp; Classmates
+                  </span>
+                ) : hud.activeMap === 'interior' ? (
+                  <span className="text-sky-300">
+                    {hud.activeInteriorName ?? 'Establishment'} · Walk to Stations &amp; NPCs
+                  </span>
+                ) : (
+                  <>
+                    <span>Traffic: {hud.congestionLevel}</span>
+                    {hud.inVehicle && (
+                      <span>
+                        · {hud.vehicleLabel} ({Math.round(hud.speedKph)} km/h)
+                      </span>
+                    )}
+                    {hud.drifting && (
+                      <span className="text-amber-300 font-pixel">· DRIFT!</span>
+                    )}
+                  </>
+                )}
+              </div>
             </div>
-            <div className="text-slate-300 text-[10px] flex items-center gap-1.5 flex-wrap">
-              {hud.activeMap === 'school' ? (
-                <span className="text-emerald-300">
-                  Campus Interior · Walk to Rooms &amp; Classmates
-                </span>
-              ) : (
-                <>
-                  <span>Traffic: {hud.congestionLevel}</span>
-                  {hud.inVehicle && (
-                    <span>
-                      · {hud.vehicleLabel} ({Math.round(hud.speedKph)} km/h)
-                    </span>
-                  )}
-                  {hud.drifting && (
-                    <span className="text-amber-300 font-pixel">· DRIFT!</span>
-                  )}
-                </>
-              )}
-            </div>
+
+            {(hud.activeMap === 'school' || hud.activeMap === 'interior') && (
+              <button
+                type="button"
+                tabIndex={-1}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onQuickExitInterior();
+                }}
+                className="pixel-btn bg-slate-900/95 hover:bg-slate-800 text-amber-200 border-amber-500/70 font-pixel text-[10px] px-2.5 py-2 cursor-pointer whitespace-nowrap"
+              >
+                Exit to Manila
+              </button>
+            )}
           </div>
         </div>
 
@@ -438,26 +495,32 @@ export const GameHud: React.FC<GameHudProps> = ({
             </div>
           )}
 
-          <button
-            type="button"
-            tabIndex={-1}
-            aria-label="Open Full NCR Transit Map"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onOpenMap();
-            }}
-            className="pixel-panel p-1 cursor-pointer group"
-          >
-            <canvas
-              ref={minimapCanvasRef}
-              width={140}
-              height={110}
-              className="w-[112px] h-[88px] sm:w-[140px] sm:h-[110px] block pixel-canvas"
-            />
-            <div className="text-[9px] font-pixel text-amber-300 text-center pt-0.5">
-              {hud.activeMap === 'school' ? 'SCHOOL MAP · CAMPUS' : 'NCR RADAR · TAP MAP'}
-            </div>
-          </button>
+          {showMinimap && (
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label="Open Full NCR Transit Map"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onOpenMap();
+              }}
+              className="pixel-panel p-1 cursor-pointer group"
+            >
+              <canvas
+                ref={minimapCanvasRef}
+                width={140}
+                height={110}
+                className="w-[112px] h-[88px] sm:w-[140px] sm:h-[110px] block pixel-canvas"
+              />
+              <div className="text-[9px] font-pixel text-amber-300 text-center pt-0.5 truncate max-w-[140px]">
+                {hud.activeMap === 'school'
+                  ? 'SCHOOL MAP · CAMPUS'
+                  : hud.activeMap === 'interior'
+                  ? `${(hud.activeInteriorName ?? 'INTERIOR').toUpperCase()} · MAP`
+                  : 'NCR RADAR · TAP MAP'}
+              </div>
+            </button>
+          )}
         </div>
       </div>
     </div>

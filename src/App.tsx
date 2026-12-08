@@ -35,9 +35,12 @@ import {
   eatCampusCanteenMeal,
   eatKarinderyaMeal,
   evaluateGraduationEligibility,
+  exportSaveCode,
   getUrgentDeadlineLabel,
   goOnCampusDate,
+  importSaveCode,
   loadProgressFromStorage,
+  normalizeCustomization,
   payRentAtDorm,
   payTuitionAtCampus,
   saveProgressToStorage,
@@ -59,6 +62,16 @@ import {
 import { getPhCalendarInfo } from './game/phCalendar';
 import { getSchoolRoomNameAt } from './game/schoolMap';
 import {
+  getInteriorMap,
+  getInteriorRoomNameAt,
+  InteriorZone,
+} from './game/interiorMaps';
+import {
+  GameSettings,
+  loadSettingsFromStorage,
+  saveSettingsToStorage,
+} from './game/settings';
+import {
   getCourseMeta,
   getNextQuizQuestion,
   STORY_QUESTS,
@@ -66,7 +79,9 @@ import {
 } from './game/storyData';
 import {
   createInitialWorld,
+  enterEstablishmentMap,
   enterSchoolMap,
+  exitEstablishmentMap,
   exitPlayerVehicle,
   exitSchoolMap,
   InputState,
@@ -77,6 +92,7 @@ import {
 import { Manila3DScene } from './game/scene3d';
 import { MinimapRenderer } from './game/minimapRenderer';
 import { audioEngine } from './game/audio';
+import { useAppUpdate } from './hooks/useAppUpdate';
 import { TitleScreen } from './components/TitleScreen';
 import { CharacterCreator } from './components/CharacterCreator';
 import { GameHud } from './components/GameHud';
@@ -94,6 +110,8 @@ import { NpcDialogueModal } from './components/NpcDialogueModal';
 import { getMiniGameMeta } from './game/minigames';
 import { StatusModal } from './components/StatusModal';
 import { OfflineIndicator } from './components/PWAInstallButton';
+import { SettingsModal } from './components/SettingsModal';
+import { UpdateBanner } from './components/UpdateBanner';
 
 function buildHudSnapshot(
   world: WorldSimulation,
@@ -102,14 +120,21 @@ function buildHudSnapshot(
 ): HudSnapshot {
   const player = world.player;
   const inSchool = world.activeMap === 'school';
+  const inInterior = world.activeMap === 'interior';
+  const inAnyInterior = inSchool || inInterior;
+  const activeInteriorDef =
+    inInterior && world.activeInteriorId
+      ? getInteriorMap(world.activeInteriorId)
+      : null;
+
   const veh =
-    !inSchool && player.inVehicleId
+    !inAnyInterior && player.inVehicleId
       ? world.vehicles.find((v) => v.id === player.inVehicleId) ?? null
       : null;
   const quest = STORY_QUESTS[progress.storyIndex];
   const questLm = quest ? getLandmarkById(quest.targetLandmarkId) : null;
   const distPx =
-    !inSchool && questLm
+    !inAnyInterior && questLm
       ? Math.hypot(questLm.interactX - player.x, questLm.interactY - player.y)
       : 0;
 
@@ -117,14 +142,14 @@ function buildHudSnapshot(
     ? getLandmarkById(progress.activeHustle.dropoffLandmarkId)
     : null;
   const hustleDistPx =
-    !inSchool && hustleDropLm
+    !inAnyInterior && hustleDropLm
       ? Math.hypot(hustleDropLm.interactX - player.x, hustleDropLm.interactY - player.y)
       : 0;
 
   const corridor = getCorridorAt(player.x, player.y);
   const congVal = world.congestion[corridor];
   const floodWarning =
-    !inSchool &&
+    !inAnyInterior &&
     (progress.weather === 'habagat_rain' || progress.weather === 'typhoon') &&
     isWorldPointFlooded(player.x, player.y);
 
@@ -137,6 +162,24 @@ function buildHudSnapshot(
         interactPrompt = 'Exit to España Blvd';
       } else {
         interactPrompt = `Use ${world.nearbySchoolZone.shortName}`;
+      }
+    } else if (world.nearbyNpc) {
+      interactPrompt = `Talk to ${world.nearbyNpc.name}`;
+    }
+  } else if (inInterior) {
+    if (world.nearbyInteriorZone) {
+      const iz = world.nearbyInteriorZone;
+      const isHustleDropHere =
+        progress.activeHustle &&
+        progress.activeHustle.dropoffLandmarkId === world.activeInteriorId &&
+        iz.actionKind !== 'exit_door' &&
+        iz.actionKind !== 'wardrobe';
+      if (iz.actionKind === 'exit_door') {
+        interactPrompt = `Exit ${activeInteriorDef?.shortName ?? 'Building'}`;
+      } else if (isHustleDropHere) {
+        interactPrompt = `Deliver ${progress.activeHustle!.cargoLabel} (+₱${progress.activeHustle!.payPhp})`;
+      } else {
+        interactPrompt = `Use ${iz.shortName}`;
       }
     } else if (world.nearbyNpc) {
       interactPrompt = `Talk to ${world.nearbyNpc.name}`;
@@ -156,9 +199,9 @@ function buildHudSnapshot(
         ? `Enter U-Belt Campus · ${quest.promptVerb}`
         : 'Walk Inside U-Belt Campus';
     } else if (isQuestHere) {
-      interactPrompt = `Quest: ${quest.promptVerb}`;
+      interactPrompt = `Enter ${world.nearbyLandmark.shortName} · ${quest.promptVerb}`;
     } else {
-      interactPrompt = `Enter ${world.nearbyLandmark.shortName}`;
+      interactPrompt = `Walk Inside ${world.nearbyLandmark.shortName}`;
     }
   } else if (world.nearbyNpc) {
     interactPrompt = `Talk to ${world.nearbyNpc.name}`;
@@ -170,6 +213,7 @@ function buildHudSnapshot(
 
   return {
     activeMap: world.activeMap,
+    activeInteriorName: activeInteriorDef ? activeInteriorDef.shortName : null,
     cash: progress.cash,
     energy: progress.energy,
     academics: progress.academics,
@@ -187,9 +231,13 @@ function buildHudSnapshot(
     weather: progress.weather,
     districtName: inSchool
       ? 'U-Belt State Univ.'
+      : inInterior && activeInteriorDef
+      ? activeInteriorDef.shortName
       : DISTRICT_LABELS[getDistrictAt(player.x, player.y)],
     streetName: inSchool
       ? getSchoolRoomNameAt(player.x, player.y)
+      : inInterior && activeInteriorDef
+      ? getInteriorRoomNameAt(activeInteriorDef, player.x, player.y)
       : getStreetNameAt(player.x, player.y),
     inVehicle: Boolean(veh),
     drifting: Boolean(veh && veh.drifting),
@@ -253,10 +301,14 @@ export default function App() {
   const [progress, setProgress] = useState<StudentProgressState>(() =>
     createInitialProgress(DEFAULT_CUSTOMIZATION)
   );
+  const [settings, setSettings] = useState<GameSettings>(() => loadSettingsFromStorage());
+  const [settingsOpenOnTitle, setSettingsOpenOnTitle] = useState(false);
+  const [transitionFading, setTransitionFading] = useState(false);
   const [endSnapshot, setEndSnapshot] = useState<EndRunSnapshot | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  const [cameraMode, setCameraMode] = useState<CameraMode>('chase');
+  const [cameraMode, setCameraMode] = useState<CameraMode>(() => settings.defaultCameraMode);
+  const appUpdate = useAppUpdate();
 
   // Isolated refs so the 3D WebGL loop NEVER causes React teardown
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
@@ -265,6 +317,7 @@ export default function App() {
   const scene3dRef = useRef<Manila3DScene | null>(null);
   const minimapRef = useRef<MinimapRenderer | null>(null);
   const progressRef = useRef<StudentProgressState>(progress);
+  const settingsRef = useRef<GameSettings>(settings);
   const screenRef = useRef<GameScreenState>(screen);
   const modalRef = useRef<ActiveModal>(activeModal);
   const cameraModeRef = useRef<CameraMode>(cameraMode);
@@ -275,15 +328,41 @@ export default function App() {
   const pendingInteractRef = useRef(false);
   const pendingHornRef = useRef(false);
   const toastTimerRef = useRef<number | null>(null);
+  const fadeTimerRef = useRef<number | null>(null);
 
   const [hud, setHud] = useState<HudSnapshot>(() =>
-    buildHudSnapshot(worldRef.current, progress, 'chase')
+    buildHudSnapshot(worldRef.current, progress, cameraMode)
   );
 
   progressRef.current = progress;
+  settingsRef.current = settings;
   screenRef.current = screen;
   modalRef.current = activeModal;
   cameraModeRef.current = cameraMode;
+
+  const refreshMinimapNow = useCallback(() => {
+    const mm = minimapCanvasRef.current;
+    if (!mm) return;
+    const mctx = mm.getContext('2d');
+    if (!mctx) return;
+    minimapRef.current?.render(
+      mctx,
+      mm.width,
+      mm.height,
+      worldRef.current,
+      progressRef.current
+    );
+  }, []);
+
+  const triggerMapFade = useCallback(() => {
+    setTransitionFading(true);
+    if (fadeTimerRef.current !== null) {
+      window.clearTimeout(fadeTimerRef.current);
+    }
+    fadeTimerRef.current = window.setTimeout(() => {
+      setTransitionFading(false);
+    }, 140);
+  }, []);
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -293,6 +372,48 @@ export default function App() {
     toastTimerRef.current = window.setTimeout(() => {
       setToastMessage(null);
     }, 5000);
+  }, []);
+
+  // Sync saved audio & 3D scene settings live
+  useEffect(() => {
+    saveSettingsToStorage(settings);
+    audioEngine.applyVolumes(
+      settings.masterVolume,
+      settings.musicVolume,
+      settings.sfxVolume,
+      settings.muted
+    );
+    scene3dRef.current?.applySceneSettings(settings);
+    setHud(buildHudSnapshot(worldRef.current, progressRef.current, cameraModeRef.current));
+  }, [settings]);
+
+  // Apply preferred default radio station on initial mount
+  useEffect(() => {
+    audioEngine.setStation(settingsRef.current.defaultRadio);
+  }, []);
+
+  // Auto-save active run safely on page hide / tab close so Git updates or reloads NEVER lose progress!
+  useEffect(() => {
+    const flushSaveSafely = () => {
+      if (screenRef.current === 'playing' || screenRef.current === 'paused') {
+        saveProgressToStorage(progressRef.current);
+      }
+      saveSettingsToStorage(settingsRef.current);
+    };
+    const onVisSave = () => {
+      if (document.visibilityState === 'hidden') {
+        flushSaveSafely();
+      }
+    };
+    window.addEventListener('beforeunload', flushSaveSafely);
+    document.addEventListener('visibilitychange', onVisSave);
+    return () => {
+      window.removeEventListener('beforeunload', flushSaveSafely);
+      document.removeEventListener('visibilitychange', onVisSave);
+      if (fadeTimerRef.current !== null) {
+        window.clearTimeout(fadeTimerRef.current);
+      }
+    };
   }, []);
 
   useEffect(() => {
@@ -416,16 +537,60 @@ export default function App() {
 
   const handleEnterSchoolCampus = useCallback(() => {
     clearInputs();
+    triggerMapFade();
     enterSchoolMap(worldRef.current);
+    refreshMinimapNow();
     setActiveModal('none');
     setActiveInteraction(null);
     setActiveNpc(null);
     audioEngine.playClick();
+    saveProgressToStorage(progressRef.current);
     setHud(buildHudSnapshot(worldRef.current, progressRef.current, cameraModeRef.current));
     showToast(
       'Welcome inside U-Belt State University! Walk to Room 201 (West), Registrar (NW), Library (NE), or Canteen (East).'
     );
-  }, [clearInputs, showToast]);
+  }, [clearInputs, refreshMinimapNow, showToast, triggerMapFade]);
+
+  const handleEnterEstablishment = useCallback(
+    (landmarkId: string) => {
+      const def = getInteriorMap(landmarkId);
+      if (!def) return;
+      clearInputs();
+      triggerMapFade();
+      enterEstablishmentMap(worldRef.current, landmarkId);
+      refreshMinimapNow();
+      setActiveModal('none');
+      setActiveInteraction(null);
+      setActiveNpc(null);
+      audioEngine.playClick();
+      saveProgressToStorage(progressRef.current);
+      setHud(buildHudSnapshot(worldRef.current, progressRef.current, cameraModeRef.current));
+      showToast(`Entered ${def.name} — ${def.subtitle}`);
+    },
+    [clearInputs, refreshMinimapNow, showToast, triggerMapFade]
+  );
+
+  const handleQuickExitInterior = useCallback(() => {
+    const world = worldRef.current;
+    if (world.activeMap === 'school') {
+      clearInputs();
+      triggerMapFade();
+      exitSchoolMap(world);
+      refreshMinimapNow();
+      audioEngine.playClick();
+      setHud(buildHudSnapshot(world, progressRef.current, cameraModeRef.current));
+      showToast('Stepped out of U-Belt State University back onto España Blvd.');
+    } else if (world.activeMap === 'interior') {
+      const def = world.activeInteriorId ? getInteriorMap(world.activeInteriorId) : null;
+      clearInputs();
+      triggerMapFade();
+      exitEstablishmentMap(world);
+      refreshMinimapNow();
+      audioEngine.playClick();
+      setHud(buildHudSnapshot(world, progressRef.current, cameraModeRef.current));
+      showToast(`Stepped out of ${def?.shortName ?? 'establishment'} back to Metro Manila.`);
+    }
+  }, [clearInputs, refreshMinimapNow, showToast, triggerMapFade]);
 
   const handleInteractNpc = useCallback(
     (npc: NpcEntity) => {
@@ -444,6 +609,7 @@ export default function App() {
       const ubelt = getLandmarkById('ubelt_campus');
 
       if (zone.actionKind === 'exit_gate') {
+        triggerMapFade();
         exitSchoolMap(worldRef.current);
         audioEngine.playClick();
         setHud(buildHudSnapshot(worldRef.current, cur, cameraModeRef.current));
@@ -454,12 +620,13 @@ export default function App() {
       // Check if active progressive story quest targets U-Belt Campus and matches this interior room!
       const activeQuest = STORY_QUESTS[cur.storyIndex];
       if (activeQuest && activeQuest.targetLandmarkId === 'ubelt_campus') {
-        const isRegistrarQuest = Boolean(activeQuest.miniGameId === 'registrar_rush');
-        const isClassroomQuest = !isRegistrarQuest && activeQuest.actionType === 'study_quiz';
+        const isMiniGameQuest = Boolean(activeQuest.miniGameId);
+        const isClassroomQuest = !isMiniGameQuest && activeQuest.actionType === 'study_quiz';
 
         if (
           (zone.actionKind === 'classroom' && isClassroomQuest) ||
-          (zone.actionKind === 'registrar' && isRegistrarQuest)
+          (zone.actionKind === 'registrar' && isMiniGameQuest) ||
+          (!isClassroomQuest && !isMiniGameQuest)
         ) {
           if (activeQuest.requiredCash && cur.cash < activeQuest.requiredCash) {
             audioEngine.playAlert();
@@ -527,6 +694,14 @@ export default function App() {
             setActiveModal('minigame');
             return;
           }
+
+          const next = completeCurrentQuestStep(cur, ubelt.id);
+          audioEngine.playCashChime();
+          spawnCelebrationBurst(worldRef.current, '#facc15');
+          saveProgressToStorage(next);
+          setSavedRun(next);
+          commitProgress(next, true, true);
+          return;
         }
       }
 
@@ -534,10 +709,124 @@ export default function App() {
       setActiveInteraction({ type: 'school_zone', zone });
       setActiveModal('landmark');
     },
-    [clearInputs, showToast]
+    [clearInputs, commitProgress, showToast, triggerMapFade]
   );
 
-  // Direct GTA-style Open-World Quest & Side-Hustle Interaction (ZERO story choice popups!)
+  // Separate 3D Establishment Interior Station Interaction Handler (ALL 13 Non-School Establishments!)
+  const handleInteractInteriorZone = useCallback(
+    (zone: InteriorZone) => {
+      clearInputs();
+      const cur = progressRef.current;
+      const landmarkId = worldRef.current.activeInteriorId ?? 'sampaloc_dorm';
+      const lm = getLandmarkById(landmarkId);
+      const interiorDef = getInteriorMap(landmarkId);
+
+      // 1. Exit back out to Metro Manila
+      if (zone.actionKind === 'exit_door') {
+        triggerMapFade();
+        exitEstablishmentMap(worldRef.current);
+        audioEngine.playClick();
+        setHud(buildHudSnapshot(worldRef.current, cur, cameraModeRef.current));
+        showToast(`Stepped out of ${interiorDef?.shortName ?? lm.shortName} back to Metro Manila.`);
+        return;
+      }
+
+      // 2. Dorm Wardrobe -> live mid-run appearance customization!
+      if (zone.actionKind === 'wardrobe') {
+        audioEngine.playClick();
+        setActiveModal('wardrobe');
+        return;
+      }
+
+      // 3. Delivering an active cross-city Side Hustle inside the destination counter!
+      if (cur.activeHustle && cur.activeHustle.dropoffLandmarkId === lm.id) {
+        const next = completeActiveSideHustle(cur, lm.id);
+        audioEngine.playCashChime();
+        spawnCelebrationBurst(worldRef.current, '#22d3ee');
+        saveProgressToStorage(next);
+        setSavedRun(next);
+        commitProgress(next, true, true);
+        return;
+      }
+
+      // 4. Active Progressive Story Quest inside this establishment!
+      const activeQuest = STORY_QUESTS[cur.storyIndex];
+      if (activeQuest && activeQuest.targetLandmarkId === lm.id) {
+        const matchesStation =
+          activeQuest.actionType === 'sleep'
+            ? zone.actionKind === 'dorm_sleep'
+            : activeQuest.actionType === 'wakeup'
+            ? zone.actionKind === 'dorm_study' || zone.actionKind === 'dorm_sleep'
+            : activeQuest.actionType === 'study_quiz'
+            ? zone.actionKind === 'campus_class' || zone.actionKind === 'quest_hub'
+            : Boolean(activeQuest.miniGameId)
+            ? zone.actionKind === 'minigame' ||
+              zone.actionKind === 'eat_meal' ||
+              zone.actionKind === 'side_hustle' ||
+              zone.actionKind === 'quest_hub'
+            : true;
+
+        if (matchesStation) {
+          if (activeQuest.requiredCash && cur.cash < activeQuest.requiredCash) {
+            audioEngine.playAlert();
+            showToast(
+              `Need ₱${activeQuest.requiredCash} cash for "${activeQuest.title}". Complete a Side Hustle first!`
+            );
+            setActiveInteraction({ type: 'interior_zone', zone, landmark: lm });
+            setActiveModal('landmark');
+            return;
+          }
+
+          if (activeQuest.actionType === 'study_quiz') {
+            const preferGeneral = activeQuest.id === 'q03_cet_exam';
+            const question = getNextQuizQuestion(
+              cur.profile.course,
+              cur.quizCursor,
+              preferGeneral
+            );
+            audioEngine.playClick();
+            setActiveInteraction({
+              type: 'quiz',
+              landmark: lm,
+              question,
+              mode: 'quest_exam',
+              title: activeQuest.title,
+            });
+            setActiveModal('quiz');
+            return;
+          }
+
+          if (activeQuest.miniGameId) {
+            audioEngine.playClick();
+            setActiveMiniGame({
+              miniGameId: activeQuest.miniGameId,
+              landmark: lm,
+              mode: 'quest',
+              title: activeQuest.title,
+              seed: cur.day * 31 + cur.storyIndex * 7 + cur.jobsWorked,
+            });
+            setActiveModal('minigame');
+            return;
+          }
+
+          const next = completeCurrentQuestStep(cur, lm.id);
+          audioEngine.playCashChime();
+          spawnCelebrationBurst(worldRef.current, '#facc15');
+          saveProgressToStorage(next);
+          setSavedRun(next);
+          commitProgress(next, true, true);
+          return;
+        }
+      }
+
+      // 5. Open tailored establishment interior station modal
+      setActiveInteraction({ type: 'interior_zone', zone, landmark: lm });
+      setActiveModal('landmark');
+    },
+    [clearInputs, commitProgress, showToast, triggerMapFade]
+  );
+
+  // Direct GTA-style Open-World Landmark Interaction: Every Establishment Has a Dedicated 3D Interior Map!
   const handleInteractLandmark = useCallback(
     (lm: Landmark) => {
       clearInputs();
@@ -554,10 +843,11 @@ export default function App() {
         return;
       }
 
-      // 1b. Entering U-Belt State University transitions directly into the separate 3D School Interior Map!
+      // 2. Entering U-Belt State University transitions directly into the separate 3D School Campus Map!
       if (lm.id === 'ubelt_campus') {
         const activeQuest = STORY_QUESTS[cur.storyIndex];
-        if (activeQuest && activeQuest.id === 'q02_commute_campus') {
+        triggerMapFade();
+        if (activeQuest && activeQuest.id === 'q02_commute_school') {
           const next = completeCurrentQuestStep(cur, lm.id);
           enterSchoolMap(worldRef.current);
           audioEngine.playCashChime();
@@ -578,12 +868,12 @@ export default function App() {
 
         enterSchoolMap(worldRef.current);
         audioEngine.playClick();
+        saveProgressToStorage(cur);
         setHud(buildHudSnapshot(worldRef.current, cur, cameraModeRef.current));
         if (activeQuest && activeQuest.targetLandmarkId === 'ubelt_campus') {
-          const roomHint =
-            activeQuest.miniGameId === 'registrar_rush'
-              ? 'Registrar Office (North-West)'
-              : 'Room 201 Lecture Hall (West)';
+          const roomHint = activeQuest.miniGameId
+            ? 'Registrar Office (North-West)'
+            : 'Room 201 Lecture Hall (West)';
           showToast(`Entered U-Belt Campus! Walk to ${roomHint} for: ${activeQuest.title}`);
         } else {
           showToast(
@@ -593,96 +883,31 @@ export default function App() {
         return;
       }
 
-      // 2. Completing the active Progressive Story Quest step!
-      const activeQuest = STORY_QUESTS[cur.storyIndex];
-      if (activeQuest && activeQuest.targetLandmarkId === lm.id) {
-        // Check cash prerequisite first
-        if (activeQuest.requiredCash && cur.cash < activeQuest.requiredCash) {
-          audioEngine.playAlert();
+      // 3. Entering ANY of the other 13 Metro Manila Establishments transitions into its dedicated 3D Interior Map!
+      const interiorDef = getInteriorMap(lm.id);
+      if (interiorDef) {
+        triggerMapFade();
+        enterEstablishmentMap(worldRef.current, lm.id);
+        refreshMinimapNow();
+        audioEngine.playClick();
+        saveProgressToStorage(cur);
+        setHud(buildHudSnapshot(worldRef.current, cur, cameraModeRef.current));
+        const activeQuest = STORY_QUESTS[cur.storyIndex];
+        if (activeQuest && activeQuest.targetLandmarkId === lm.id) {
           showToast(
-            `Need ₱${activeQuest.requiredCash} cash for "${activeQuest.title}". Accept a Side Hustle first!`
+            `Entered ${interiorDef.name}! Walk to the glowing Golden Quest Station for: ${activeQuest.title}`
           );
-          setActiveInteraction({ type: 'landmark', landmark: lm });
-          setActiveModal('landmark');
-          return;
+        } else {
+          showToast(`Entered ${interiorDef.name} — ${interiorDef.subtitle}`);
         }
-
-        // On Final Defense, require Tuition paid AND qualifying GWA (open campus hub so player can pay Registrar or attend classes!)
-        const isFinalDefense = cur.storyIndex === STORY_QUESTS.length - 1;
-        if (isFinalDefense && cur.tuitionPaid < cur.tuitionRequired) {
-          const left = cur.tuitionRequired - cur.tuitionPaid;
-          audioEngine.playAlert();
-          showToast(
-            `Registrar Hold: Pay remaining ₱${left} Tuition here before your Final Defense!`
-          );
-          setActiveInteraction({ type: 'landmark', landmark: lm });
-          setActiveModal('landmark');
-          return;
-        }
-        if (isFinalDefense) {
-          const course = getCourseMeta(cur.profile.course);
-          const currentGwa = academicsToGwa(cur.academics);
-          if (currentGwa > course.gwaRetentionMax) {
-            audioEngine.playAlert();
-            showToast(
-              `Academic Hold: Attend classes here to improve GWA (${currentGwa.toFixed(2)}) to ≤ ${course.gwaRetentionMax.toFixed(2)} before Final Defense!`
-            );
-            setActiveInteraction({ type: 'landmark', landmark: lm });
-            setActiveModal('landmark');
-            return;
-          }
-        }
-
-        // Educational Exam / Classroom Quiz step -> open real Course Question!
-        if (activeQuest.actionType === 'study_quiz') {
-          const preferGeneral = activeQuest.id === 'q03_cet_exam';
-          const question = getNextQuizQuestion(
-            cur.profile.course,
-            cur.quizCursor,
-            preferGeneral
-          );
-          audioEngine.playClick();
-          setActiveInteraction({
-            type: 'quiz',
-            landmark: lm,
-            question,
-            mode: 'quest_exam',
-            title: activeQuest.title,
-          });
-          setActiveModal('quiz');
-          return;
-        }
-
-        // Story-integrated interactive Mini-Game step!
-        if (activeQuest.miniGameId) {
-          audioEngine.playClick();
-          setActiveMiniGame({
-            miniGameId: activeQuest.miniGameId,
-            landmark: lm,
-            mode: 'quest',
-            title: activeQuest.title,
-            seed: cur.day * 31 + cur.storyIndex * 7 + cur.jobsWorked,
-          });
-          setActiveModal('minigame');
-          return;
-        }
-
-        // Physical Open-World Quest step (commute arrival, pickup, sleep)
-        // Completes IMMEDIATELY in 3D world with zero interrupting popup!
-        const next = completeCurrentQuestStep(cur, lm.id);
-        audioEngine.playCashChime();
-        spawnCelebrationBurst(worldRef.current, '#facc15');
-        saveProgressToStorage(next);
-        setSavedRun(next);
-        commitProgress(next, true, true);
         return;
       }
 
-      // 3. Regular Landmark Service Hub (Classes, Side Hustle Contracts, Meals, Dorm Sleep, Registrar)
+      // Fallback landmark modal (defensive)
       setActiveInteraction({ type: 'landmark', landmark: lm });
       setActiveModal('landmark');
     },
-    [clearInputs, commitProgress, showToast]
+    [clearInputs, commitProgress, showToast, triggerMapFade]
   );
 
   // Non-blocking Live Manila Radio / Weather Bulletin (replaces old interrupting choice popups!)
@@ -716,6 +941,7 @@ export default function App() {
     onInteractLandmark: handleInteractLandmark,
     onInteractNpc: handleInteractNpc,
     onInteractSchoolZone: handleInteractSchoolZone,
+    onInteractInteriorZone: handleInteractInteriorZone,
     onTriggerWorldBulletin: handleTriggerWorldBulletin,
     commitProgress,
   });
@@ -723,6 +949,7 @@ export default function App() {
     onInteractLandmark: handleInteractLandmark,
     onInteractNpc: handleInteractNpc,
     onInteractSchoolZone: handleInteractSchoolZone,
+    onInteractInteriorZone: handleInteractInteriorZone,
     onTriggerWorldBulletin: handleTriggerWorldBulletin,
     commitProgress,
   };
@@ -735,6 +962,7 @@ export default function App() {
     const scene3d = new Manila3DScene(mountEl);
     scene3dRef.current = scene3d;
     scene3d.syncStudentAppearance(progressRef.current.profile);
+    scene3d.applySceneSettings(settingsRef.current);
 
     if (!minimapRef.current) {
       minimapRef.current = new MinimapRenderer(140, 110);
@@ -819,7 +1047,8 @@ export default function App() {
           },
           () => callbacksRef.current.onTriggerWorldBulletin(),
           (npc) => callbacksRef.current.onInteractNpc(npc),
-          (zone) => callbacksRef.current.onInteractSchoolZone(zone)
+          (zone) => callbacksRef.current.onInteractSchoolZone(zone),
+          (iz) => callbacksRef.current.onInteractInteriorZone(iz)
         );
         needsRender = true;
       }
@@ -1224,9 +1453,9 @@ export default function App() {
 
   const handleBoardTransit = (route: TransitRoute, dest: Landmark) => {
     const world = worldRef.current;
-    if (world.activeMap === 'school') {
+    if (world.activeMap === 'school' || world.activeMap === 'interior') {
       audioEngine.playAlert();
-      showToast('Step out of the University Main Gate first to board Manila transit.');
+      showToast('Step outside to Metro Manila first to board Jeepney or LRT transit.');
       return;
     }
 
@@ -1278,6 +1507,89 @@ export default function App() {
     }
   };
 
+  const handleApplyWardrobeLook = (custom: CharacterCustomization) => {
+    const normalized = normalizeCustomization(custom);
+    const next: StudentProgressState = {
+      ...progressRef.current,
+      profile: {
+        ...progressRef.current.profile,
+        name: normalized.name,
+        hairStyle: normalized.hairStyle,
+        hairColor: normalized.hairColor,
+        skinTone: normalized.skinTone,
+        outfitColor: normalized.outfitColor,
+        pantsColor: normalized.pantsColor,
+        backpackColor: normalized.backpackColor,
+        accessory: normalized.accessory,
+      },
+      lastToast: `Updated ${normalized.name}'s appearance & saved progress!`,
+    };
+    scene3dRef.current?.syncStudentAppearance(next.profile);
+    saveProgressToStorage(next);
+    setSavedRun(next);
+    setActiveModal('none');
+    setActiveInteraction(null);
+    audioEngine.playCashChime();
+    commitProgress(next, true, true);
+  };
+
+  const handleChangeSettings = (next: GameSettings) => {
+    const prevCam = settings.defaultCameraMode;
+    const prevRadio = settings.defaultRadio;
+    setSettings(next);
+    if (next.defaultCameraMode !== prevCam) {
+      setCameraMode(next.defaultCameraMode);
+      cameraModeRef.current = next.defaultCameraMode;
+    }
+    if (next.defaultRadio !== prevRadio) {
+      audioEngine.setStation(next.defaultRadio);
+    }
+  };
+
+  const handleApplyUpdateSafely = async () => {
+    await appUpdate.applyUpdateSafely(() => {
+      if (screenRef.current === 'playing' || screenRef.current === 'paused') {
+        saveProgressToStorage(progressRef.current);
+      } else if (savedRun) {
+        saveProgressToStorage(savedRun);
+      }
+      saveSettingsToStorage(settingsRef.current);
+    });
+  };
+
+  const handleExportSaveCode = () => {
+    if (screen === 'playing' || screen === 'paused') {
+      return exportSaveCode(progressRef.current);
+    }
+    if (savedRun) {
+      return exportSaveCode(savedRun);
+    }
+    return null;
+  };
+
+  const handleImportSaveCode = (code: string) => {
+    const imported = importSaveCode(code);
+    if (!imported) {
+      return {
+        ok: false,
+        message: 'Invalid or corrupted backup save code. Please copy the full string.',
+      };
+    }
+    saveProgressToStorage(imported);
+    setSavedRun(imported);
+    scene3dRef.current?.syncStudentAppearance(imported.profile);
+    if (screen === 'playing' || screen === 'paused') {
+      progressRef.current = imported;
+      setProgress(imported);
+      setHud(buildHudSnapshot(worldRef.current, imported, cameraModeRef.current));
+    }
+    audioEngine.playCashChime();
+    return {
+      ok: true,
+      message: `Restored ${imported.profile.name} (Day ${imported.day} · ₱${Math.round(imported.cash)}) safely!`,
+    };
+  };
+
   return (
     <main className="relative w-full h-full overflow-hidden bg-[#12161c]">
       {/* Isolated Full-Viewport 3D HD-Pixel Open World Canvas (Drag/Swipe to look 360°) */}
@@ -1287,6 +1599,22 @@ export default function App() {
         className="fixed inset-0 z-0 touch-none cursor-grab active:cursor-grabbing"
       />
 
+      {/* Smooth 3D Interior / Exterior Fade Veil (sits below HUD so gauges never dim) */}
+      <div
+        aria-hidden="true"
+        className={`fixed inset-0 z-[5] bg-[#0b0e14] pointer-events-none transition-opacity duration-150 ${
+          transitionFading ? 'opacity-65' : 'opacity-0'
+        }`}
+      />
+
+      {/* Non-intrusive Git / Deploy Update Indicator Banner */}
+      <UpdateBanner
+        visible={appUpdate.updateAvailable && !appUpdate.dismissed}
+        remoteBuildId={appUpdate.remoteBuildId}
+        onSaveAndRefresh={handleApplyUpdateSafely}
+        onDismiss={appUpdate.dismissBanner}
+      />
+
       {/* Non-intrusive Offline Connectivity Indicator */}
       <OfflineIndicator />
 
@@ -1294,6 +1622,8 @@ export default function App() {
       {screen === 'title' && (
         <TitleScreen
           savedRun={savedRun}
+          appVersion={appUpdate.currentVersion}
+          updateAvailable={appUpdate.updateAvailable}
           onQuickStart={() => startFreshRun(DEFAULT_CUSTOMIZATION)}
           onOpenCustomize={() => {
             audioEngine.unlock();
@@ -1301,12 +1631,18 @@ export default function App() {
             setScreen('customize');
           }}
           onContinueSave={handleContinueSave}
+          onOpenSettings={() => {
+            audioEngine.unlock();
+            audioEngine.playClick();
+            setSettingsOpenOnTitle(true);
+          }}
         />
       )}
 
-      {/* Character Customization Modal */}
+      {/* Character Customization Modal (New Run) */}
       {screen === 'customize' && (
         <CharacterCreator
+          mode="new"
           initialValue={progress.profile}
           onBack={() => setScreen('title')}
           onConfirm={(custom) => startFreshRun(custom)}
@@ -1319,6 +1655,9 @@ export default function App() {
           hud={hud}
           minimapCanvasRef={minimapCanvasRef}
           toastMessage={toastMessage}
+          showMinimap={settings.showMinimap}
+          touchPadSize={settings.touchPadSize}
+          updateAvailable={appUpdate.updateAvailable}
           onOpenMap={() => {
             clearInputs();
             audioEngine.playClick();
@@ -1329,6 +1668,12 @@ export default function App() {
             audioEngine.playClick();
             setActiveModal('dashboard');
           }}
+          onOpenSettings={() => {
+            clearInputs();
+            audioEngine.playClick();
+            setActiveModal('settings');
+          }}
+          onQuickExitInterior={handleQuickExitInterior}
           onToggleCamera={toggleCameraMode}
           onCycleRadio={() => {
             audioEngine.unlock();
@@ -1336,8 +1681,7 @@ export default function App() {
             setHud(buildHudSnapshot(worldRef.current, progressRef.current, cameraModeRef.current));
           }}
           onToggleMute={() => {
-            audioEngine.setMuted(!audioEngine.isMuted());
-            setHud(buildHudSnapshot(worldRef.current, progressRef.current, cameraModeRef.current));
+            setSettings((prev) => ({ ...prev, muted: !prev.muted }));
           }}
           onPause={() => {
             clearInputs();
@@ -1381,7 +1725,17 @@ export default function App() {
         />
       )}
 
-      {/* Landmark Services, School Interior Rooms & Interactive Classroom Quiz */}
+      {/* Mid-Run Dorm Wardrobe / Appearance Customizer (Never Loses Progress!) */}
+      {screen === 'playing' && activeModal === 'wardrobe' && (
+        <CharacterCreator
+          mode="wardrobe"
+          initialValue={progress.profile}
+          onBack={() => setActiveModal('none')}
+          onConfirm={handleApplyWardrobeLook}
+        />
+      )}
+
+      {/* Landmark Services, School Interior Rooms, Establishment Stations & Classroom Quiz */}
       {screen === 'playing' &&
         (activeModal === 'landmark' || activeModal === 'quiz') &&
         activeInteraction && (
@@ -1392,6 +1746,12 @@ export default function App() {
             onStartMiniGame={handleStartMiniGameFromLandmark}
             onQuickLandmarkAction={handleQuickLandmarkAction}
             onEnterSchoolCampus={handleEnterSchoolCampus}
+            onEnterEstablishment={handleEnterEstablishment}
+            onOpenWardrobe={() => {
+              audioEngine.playClick();
+              setActiveInteraction(null);
+              setActiveModal('wardrobe');
+            }}
             onRomanceDate={handleRomanceDate}
             onSubmitQuizResult={handleSubmitQuizResult}
             onClose={() => {
@@ -1402,7 +1762,7 @@ export default function App() {
           />
         )}
 
-      {/* Interactive Street & Campus Human NPC Dialogue */}
+      {/* Interactive Street, Campus & Establishment Human NPC Dialogue */}
       {screen === 'playing' && activeModal === 'npc' && activeNpc && (
         <NpcDialogueModal
           npc={activeNpc}
@@ -1436,6 +1796,16 @@ export default function App() {
           endSnapshot={endSnapshot}
           onResume={() => setScreen('playing')}
           onSaveGame={handleSaveManual}
+          onOpenSettings={() => {
+            audioEngine.playClick();
+            setScreen('playing');
+            setActiveModal('settings');
+          }}
+          onOpenWardrobe={() => {
+            audioEngine.playClick();
+            setScreen('playing');
+            setActiveModal('wardrobe');
+          }}
           onRestart={() => startFreshRun(progress.profile)}
           onReturnTitle={() => {
             clearInputs();
@@ -1447,6 +1817,32 @@ export default function App() {
             worldRef.current.cameraX = PLAYER_SPAWN.x;
             worldRef.current.cameraY = PLAYER_SPAWN.y + 4 * TILE_SIZE;
             setScreen('title');
+          }}
+        />
+      )}
+
+      {/* Professional 4-Tab Game Settings Modal (Accessible from Title, HUD, and Pause) */}
+      {((screen === 'playing' && activeModal === 'settings') ||
+        (screen === 'title' && settingsOpenOnTitle)) && (
+        <SettingsModal
+          settings={settings}
+          inRun={screen === 'playing'}
+          appUpdate={appUpdate}
+          onChangeSettings={handleChangeSettings}
+          onSaveNow={handleSaveManual}
+          onOpenWardrobe={() => {
+            audioEngine.playClick();
+            setActiveModal('wardrobe');
+          }}
+          onExportSaveCode={handleExportSaveCode}
+          onImportSaveCode={handleImportSaveCode}
+          onApplyUpdateSafely={handleApplyUpdateSafely}
+          onClose={() => {
+            if (screen === 'title') {
+              setSettingsOpenOnTitle(false);
+            } else {
+              setActiveModal('none');
+            }
           }}
         />
       )}

@@ -5,7 +5,7 @@ export type GameScreenState =
   | 'paused'
   | 'gameover';
 
-export type ActiveMapId = 'manila' | 'school';
+export type ActiveMapId = 'manila' | 'school' | 'interior';
 
 export type ActiveModal =
   | 'none'
@@ -14,7 +14,9 @@ export type ActiveModal =
   | 'landmark'
   | 'quiz'
   | 'minigame'
-  | 'npc';
+  | 'npc'
+  | 'settings'
+  | 'wardrobe';
 
 export interface SchoolSchedulePeriod {
   label: string;
@@ -138,11 +140,18 @@ export type DistrictId =
 
 export type RoadCorridorId = 'edsa' | 'espana' | 'taft' | 'roxas' | 'recto' | 'buendia';
 
+export type HairStyleId = 'classic' | 'spiky' | 'long' | 'bob' | 'fade';
+export type AccessoryId = 'none' | 'glasses' | 'cap' | 'headband';
+
 export interface CharacterCustomization {
   name: string;
   skinTone: string;
   hairColor: string;
   outfitColor: string;
+  hairStyle?: HairStyleId;
+  pantsColor?: string;
+  backpackColor?: string;
+  accessory?: AccessoryId;
   background: EconomicBackgroundId;
   course: CourseId;
 }
@@ -409,6 +418,7 @@ export interface LrtTrainEntity {
 
 export interface HudSnapshot {
   activeMap: ActiveMapId;
+  activeInteriorName: string | null;
   cash: number;
   energy: number;
   academics: number;

@@ -27,12 +27,36 @@ export const DEFAULT_CUSTOMIZATION: CharacterCustomization = {
   name: 'Miguel',
   skinTone: '#d9a072',
   hairColor: '#1f1b18',
+  hairStyle: 'classic',
   outfitColor: '#1d4ed8',
+  pantsColor: '#1e293b',
+  backpackColor: '#f59e0b',
+  accessory: 'none',
   background: 'working_scholar',
   course: 'bs_cs',
 };
 
+export function normalizeCustomization(
+  raw: Partial<CharacterCustomization> | null | undefined
+): CharacterCustomization {
+  const r = raw ?? {};
+  return {
+    name: typeof r.name === 'string' && r.name.trim() ? r.name.trim().slice(0, 18) : DEFAULT_CUSTOMIZATION.name,
+    skinTone: typeof r.skinTone === 'string' && r.skinTone ? r.skinTone : DEFAULT_CUSTOMIZATION.skinTone,
+    hairColor: typeof r.hairColor === 'string' && r.hairColor ? r.hairColor : DEFAULT_CUSTOMIZATION.hairColor,
+    hairStyle: r.hairStyle ?? DEFAULT_CUSTOMIZATION.hairStyle,
+    outfitColor: typeof r.outfitColor === 'string' && r.outfitColor ? r.outfitColor : DEFAULT_CUSTOMIZATION.outfitColor,
+    pantsColor: typeof r.pantsColor === 'string' && r.pantsColor ? r.pantsColor : DEFAULT_CUSTOMIZATION.pantsColor,
+    backpackColor: typeof r.backpackColor === 'string' && r.backpackColor ? r.backpackColor : DEFAULT_CUSTOMIZATION.backpackColor,
+    accessory: r.accessory ?? DEFAULT_CUSTOMIZATION.accessory,
+    background: r.background ?? DEFAULT_CUSTOMIZATION.background,
+    course: r.course ?? DEFAULT_CUSTOMIZATION.course,
+  };
+}
+
 export const SAVE_STORAGE_KEY = 'manila_3d_save_v2';
+export const SAVE_BACKUP_KEY = 'manila_3d_save_backup_v2';
+export const SAVE_SCHEMA_VERSION = 3;
 
 // Clear, cheat-proof daily caps & rules
 export const DAILY_LIMITS = {
@@ -1338,19 +1362,33 @@ export function computeSaveChecksum(payloadJson: string): string {
 }
 
 export function serializeVerifiedSave(state: StudentProgressState): string {
-  const payloadJson = JSON.stringify(state);
+  const normalizedState: StudentProgressState = {
+    ...state,
+    profile: normalizeCustomization(state.profile),
+  };
+  const payloadJson = JSON.stringify(normalizedState);
   const sig = computeSaveChecksum(payloadJson);
-  return JSON.stringify({ v: 2, sig, data: state });
+  return JSON.stringify({ v: SAVE_SCHEMA_VERSION, sig, savedAt: Date.now(), data: normalizedState });
 }
 
+/**
+ * Forward- and backward-compatible verified save parser & migrator.
+ * Preserves player progress across Git/PWA updates (supports v2 and v3 schemas!)
+ * while still rejecting tampered localStorage edits.
+ */
 export function parseVerifiedSave(raw: string): StudentProgressState | null {
   try {
     const wrapper = JSON.parse(raw) as {
       v?: number;
       sig?: string;
-      data?: StudentProgressState;
+      data?: Partial<StudentProgressState>;
     };
-    if (!wrapper || wrapper.v !== 2 || typeof wrapper.sig !== 'string' || !wrapper.data) {
+    if (
+      !wrapper ||
+      (wrapper.v !== 2 && wrapper.v !== SAVE_SCHEMA_VERSION) ||
+      typeof wrapper.sig !== 'string' ||
+      !wrapper.data
+    ) {
       return null;
     }
     const expectedSig = computeSaveChecksum(JSON.stringify(wrapper.data));
@@ -1361,16 +1399,32 @@ export function parseVerifiedSave(raw: string): StudentProgressState | null {
     if (!d.profile || typeof d.cash !== 'number' || !d.dailyCaps) {
       return null;
     }
-    const safeDay = Math.max(1, Math.floor(d.day));
+    const profile = normalizeCustomization(d.profile);
+    const baseline = createInitialProgress(profile);
+    const safeDay = Math.max(1, Math.floor(typeof d.day === 'number' ? d.day : 1));
+
     return {
+      ...baseline,
       ...d,
+      profile,
       day: safeDay,
-      hour: clamp(d.hour, 0, 23.99),
+      hour: clamp(typeof d.hour === 'number' ? d.hour : baseline.hour, 0, 23.99),
       cash: clamp(d.cash, -5000, 50000),
-      energy: clamp(d.energy, 0, 100),
-      academics: clamp(d.academics, 0, 100),
-      social: clamp(d.social, 0, 100),
-      storyIndex: clamp(Math.floor(d.storyIndex), 0, STORY_QUESTS.length),
+      energy: clamp(typeof d.energy === 'number' ? d.energy : baseline.energy, 0, 100),
+      academics: clamp(typeof d.academics === 'number' ? d.academics : baseline.academics, 0, 100),
+      social: clamp(typeof d.social === 'number' ? d.social : baseline.social, 0, 100),
+      storyIndex: clamp(
+        Math.floor(typeof d.storyIndex === 'number' ? d.storyIndex : 0),
+        0,
+        STORY_QUESTS.length
+      ),
+      romance: {
+        ...baseline.romance,
+        ...(d.romance ?? {}),
+      },
+      completedMissions: Array.isArray(d.completedMissions) ? d.completedMissions : [],
+      deadlines:
+        Array.isArray(d.deadlines) && d.deadlines.length > 0 ? d.deadlines : baseline.deadlines,
       dailyCaps: {
         ...createDailyCaps(safeDay),
         ...d.dailyCaps,
@@ -1384,10 +1438,35 @@ export function parseVerifiedSave(raw: string): StudentProgressState | null {
   }
 }
 
+export function exportSaveCode(state: StudentProgressState): string {
+  const json = serializeVerifiedSave(state);
+  if (typeof btoa === 'function') {
+    return btoa(unescape(encodeURIComponent(json)));
+  }
+  return Buffer.from(json, 'utf8').toString('base64');
+}
+
+export function importSaveCode(code: string): StudentProgressState | null {
+  try {
+    const trimmed = code.trim();
+    if (!trimmed) return null;
+    const json =
+      typeof atob === 'function'
+        ? decodeURIComponent(escape(atob(trimmed)))
+        : Buffer.from(trimmed, 'base64').toString('utf8');
+    return parseVerifiedSave(json);
+  } catch {
+    return null;
+  }
+}
+
 export function saveProgressToStorage(state: StudentProgressState): boolean {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return false;
-    window.localStorage.setItem(SAVE_STORAGE_KEY, serializeVerifiedSave(state));
+    const serialized = serializeVerifiedSave(state);
+    window.localStorage.setItem(SAVE_STORAGE_KEY, serialized);
+    // Keep a redundant backup snapshot so updates/reloads can never corrupt player progress!
+    window.localStorage.setItem(SAVE_BACKUP_KEY, serialized);
     return true;
   } catch {
     return false;
@@ -1398,8 +1477,16 @@ export function loadProgressFromStorage(): StudentProgressState | null {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return null;
     const raw = window.localStorage.getItem(SAVE_STORAGE_KEY);
-    if (!raw) return null;
-    return parseVerifiedSave(raw);
+    if (raw) {
+      const parsed = parseVerifiedSave(raw);
+      if (parsed) return parsed;
+    }
+    // Fallback to redundant backup snapshot if primary save was interrupted
+    const backup = window.localStorage.getItem(SAVE_BACKUP_KEY);
+    if (backup) {
+      return parseVerifiedSave(backup);
+    }
+    return null;
   } catch {
     return null;
   }

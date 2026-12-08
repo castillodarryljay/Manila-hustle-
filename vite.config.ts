@@ -1,17 +1,80 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import {execSync} from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
+function resolveBuildMeta() {
+  let pkgVersion = '1.0.0';
+  try {
+    const pkg = JSON.parse(
+      fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf8')
+    );
+    if (pkg?.version) pkgVersion = String(pkg.version);
+  } catch {
+    // Fallback to default version
+  }
+
+  let gitSha =
+    process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) ||
+    process.env.GITHUB_SHA?.slice(0, 7) ||
+    '';
+
+  if (!gitSha) {
+    try {
+      gitSha = execSync('git rev-parse --short HEAD', {
+        stdio: ['ignore', 'pipe', 'ignore'],
+      })
+        .toString()
+        .trim();
+    } catch {
+      gitSha = 'local';
+    }
+  }
+
+  const builtAt = new Date().toISOString();
+  const stamp = builtAt.slice(0, 16).replace(/[-:T]/g, '');
+  const buildId = `${gitSha}-${stamp}`;
+  return {version: pkgVersion, buildId, builtAt};
+}
+
 export default defineConfig(() => {
+  const buildMeta = resolveBuildMeta();
+
   return {
+    define: {
+      __APP_VERSION__: JSON.stringify(buildMeta.version),
+      __APP_BUILD_ID__: JSON.stringify(buildMeta.buildId),
+      __APP_BUILD_TIME__: JSON.stringify(buildMeta.builtAt),
+    },
     plugins: [
       react(),
       tailwindcss(),
+      {
+        name: 'emit-version-manifest',
+        configureServer(server) {
+          server.middlewares.use('/version.json', (_req, res) => {
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
+            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+            res.end(JSON.stringify(buildMeta));
+          });
+        },
+        closeBundle(error?: Error): void {
+          if (error) return;
+          const distDir = path.resolve(__dirname, 'dist');
+          if (fs.existsSync(distDir)) {
+            fs.writeFileSync(
+              path.resolve(distDir, 'version.json'),
+              JSON.stringify(buildMeta, null, 2),
+              'utf8'
+            );
+          }
+        },
+      },
       VitePWA({
-        registerType: 'autoUpdate',
+        registerType: 'prompt',
         includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
         manifest: {
           id: '/',
@@ -48,10 +111,16 @@ export default defineConfig(() => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          globIgnores: ['version.json'],
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
           navigateFallback: '/index.html',
+          navigateFallbackDenylist: [/^\/version\.json$/],
           cleanupOutdatedCaches: true,
           runtimeCaching: [
+            {
+              urlPattern: /\/version\.json(\?.*)?$/i,
+              handler: 'NetworkOnly',
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',

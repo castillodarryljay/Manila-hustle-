@@ -5,16 +5,22 @@ import { PWAInstallButton } from './PWAInstallButton';
 
 interface TitleScreenProps {
   savedRun: StudentProgressState | null;
+  appVersion: string;
+  updateAvailable: boolean;
   onQuickStart: () => void;
   onOpenCustomize: () => void;
   onContinueSave: () => void;
+  onOpenSettings: () => void;
 }
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
   savedRun,
+  appVersion,
+  updateAvailable,
   onQuickStart,
   onOpenCustomize,
   onContinueSave,
+  onOpenSettings,
 }) => {
   return (
     <div className="fixed inset-0 z-20 flex flex-col justify-between pointer-events-none">
@@ -27,9 +33,26 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         }}
       />
 
-      {/* Top-right In-App PWA / Chrome WebAPK Install Action */}
-      <div className="relative z-10 flex justify-end px-4 sm:px-8 pt-4 pointer-events-auto">
+      {/* Top-right In-App PWA Install & Settings Utility Actions */}
+      <div className="relative z-10 flex items-center justify-end gap-2 px-4 sm:px-8 pt-4 pointer-events-auto">
         <PWAInstallButton compact />
+        <button
+          type="button"
+          aria-label="Open Game Settings"
+          onClick={onOpenSettings}
+          className="relative pixel-btn bg-slate-900/95 hover:bg-slate-800 text-amber-200 border-slate-500 font-pixel text-[11px] px-3 py-2 cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
+        >
+          <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 fill-current" aria-hidden="true">
+            <path d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.48.41l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87a.48.48 0 0 0 .12.61l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z" />
+          </svg>
+          <span>Settings</span>
+          {updateAvailable && (
+            <span
+              className="w-2 h-2 bg-emerald-400 animate-pulse"
+              title="New update available"
+            />
+          )}
+        </button>
       </div>
 
       <div className="relative z-10 flex-1 flex items-center px-6 sm:px-12 lg:px-16">
@@ -40,7 +63,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               viewBox="0 0 420 132"
               className="w-full max-w-[400px] h-auto drop-shadow-[0_6px_0_rgba(0,0,0,0.85)]"
               role="img"
-              aria-label="Manila 8-Bit: Iskolar Run"
+              aria-label="Manila 3D: Iskolar Run"
             >
               {/* Outer retro jeepney brass signboard plaque */}
               <rect x="4" y="8" width="412" height="116" fill="#181d26" stroke="#f59e0b" strokeWidth="4" />
@@ -96,7 +119,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           </div>
 
           <p className="text-sm sm:text-base text-slate-200 leading-relaxed mb-7 max-w-md text-stroke-dark">
-            Drift Sarao jeepneys across a 3D HD-pixel Metro Manila, survive typhoons and 2 AM enrollment queues, juggle part-time shifts, and march from Grade 12 to college graduation.
+            Drift Sarao jeepneys across a 3D HD-pixel Metro Manila, walk inside all 14 true-scale landmarks, survive typhoons and 2 AM enrollment queues, and march from Grade 12 to college graduation.
           </p>
 
           {/* Menu actions (<= 3 primary choices) */}
@@ -137,7 +160,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         <span>
           WASD Move/Drive · Drag/Swipe 360° Look · C Camera (3D/POV/Iso) · Space Jump/Drift · E Interact · H Horn · M Map · R Radio · Tab Portal
         </span>
-        <span className="text-amber-300/90">Press Enter or Space to Start</span>
+        <span className="text-amber-300/90">
+          v{appVersion} · Press Enter or Space to Start
+        </span>
       </div>
     </div>
   );
