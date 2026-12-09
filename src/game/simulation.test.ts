@@ -106,7 +106,10 @@ test('ANTI-CHEAT: transit boarding requires physical proximity to a route stop (
   assert.ok(validRide.state.cash < start.cash);
 });
 
-test('ANTI-CHEAT: side hustles require physical cross-city delivery and cap at 2 shifts/day', () => {
+test('ANTI-CHEAT: side hustles require physical cross-city delivery, award Grab Moto bonus, and enforce daily cap', () => {
+  assert.ok(PART_TIME_JOBS.length >= 10, `Expected >= 10 side hustles, got ${PART_TIME_JOBS.length}`);
+  assert.ok(STORY_QUESTS.length >= 26, `Expected >= 26 story quests, got ${STORY_QUESTS.length}`);
+
   let state = createInitialProgress({
     name: 'Miguel',
     skinTone: '#d9a072',
@@ -115,40 +118,45 @@ test('ANTI-CHEAT: side hustles require physical cross-city delivery and cap at 2
     background: 'working_scholar',
     course: 'bs_cs',
   });
-  const rectoJob = PART_TIME_JOBS.find((j) => j.id === 'job_recto_tutor')!;
+  const grabJob = PART_TIME_JOBS.find((j) => j.id === 'job_grab_food_espana')!;
+  assert.equal(grabJob.recommendedVehicle, 'motorbike');
 
   // Cannot start hustle while standing at the wrong landmark
-  const wrongStart = startSideHustle(state, rectoJob, 'sampaloc_dorm');
+  const wrongStart = startSideHustle(state, grabJob, 'ubelt_campus');
   assert.equal(wrongStart.activeHustle, null);
 
-  // Start at Recto Hub -> must physically deliver to U-Belt Campus (no instant cash!)
-  state = startSideHustle(state, rectoJob, 'recto_hub');
+  // Start Grab Food Motor Express at Sampaloc Dorm -> must physically deliver to U-Belt Campus!
+  state = startSideHustle(state, grabJob, 'sampaloc_dorm');
   assert.ok(state.activeHustle !== null);
-  assert.equal(state.cash, 480); // Not paid until physically delivered!
+  assert.equal(state.cash, 480);
 
   // Cannot deliver at wrong landmark
-  const wrongDrop = completeActiveSideHustle(state, 'recto_hub');
+  const wrongDrop = completeActiveSideHustle(state, 'sampaloc_dorm', 'motorbike');
   assert.ok(wrongDrop.activeHustle !== null);
   assert.equal(wrongDrop.cash, 480);
 
-  // Deliver at U-Belt Campus -> paid with BSCS course bonus!
-  state = completeActiveSideHustle(state, 'ubelt_campus');
+  // Deliver at U-Belt Campus ON Grab Motorbike -> paid base + Grab Moto vehicle bonus!
+  state = completeActiveSideHustle(state, 'ubelt_campus', 'motorbike');
   assert.equal(state.activeHustle, null);
-  assert.equal(state.cash, 480 + rectoJob.payPhp + rectoJob.bonusPhp);
+  assert.equal(state.cash, 480 + grabJob.payPhp + (grabJob.vehicleBonusPhp ?? 100));
+  assert.ok(state.lastToast.includes('Grab Moto'));
   assert.equal(state.jobsWorked, 1);
   assert.equal(state.dailyCaps.hustlesCompleted, 1);
 
-  // Do a second hustle -> allowed, then 3rd hustle on same day is BLOCKED!
-  state = { ...state, energy: 95 };
-  state = startSideHustle(state, rectoJob, 'recto_hub');
-  state = completeActiveSideHustle(state, 'ubelt_campus');
+  // Fill remaining daily hustles up to DAILY_LIMITS.hustles -> next attempt is BLOCKED!
+  const rectoJob = PART_TIME_JOBS.find((j) => j.id === 'job_recto_tutor')!;
+  for (let i = 1; i < DAILY_LIMITS.hustles; i++) {
+    state = { ...state, energy: 95 };
+    state = startSideHustle(state, rectoJob, 'recto_hub');
+    state = completeActiveSideHustle(state, 'ubelt_campus');
+  }
   assert.equal(state.dailyCaps.hustlesCompleted, DAILY_LIMITS.hustles);
 
-  const thirdAttempt = canStartSideHustle({ ...state, energy: 95 }, rectoJob);
-  assert.equal(thirdAttempt.ok, false);
+  const overCapAttempt = canStartSideHustle({ ...state, energy: 95 }, rectoJob);
+  assert.equal(overCapAttempt.ok, false);
 });
 
-test('ANTI-CHEAT: classes enforce school hours (7AM-8PM), max 2/day, and quiz accuracy rewards', () => {
+test('ANTI-CHEAT: classes enforce school hours (7AM-8PM), daily cap, and quiz accuracy rewards', () => {
   let state = createInitialProgress();
   // Nighttime at 10 PM -> blocked!
   assert.equal(canAttendClass({ ...state, hour: 22 }).ok, false);
@@ -165,8 +173,11 @@ test('ANTI-CHEAT: classes enforce school hours (7AM-8PM), max 2/day, and quiz ac
   assert.equal(state.academics, Math.min(100, afterClass1 + 7));
   assert.equal(state.dailyCaps.classesAttended, 2);
 
-  // Class 3 on the same day -> BLOCKED!
-  assert.equal(canAttendClass({ ...state, energy: 95, hour: 14 }).ok, false);
+  // Fill remaining classes up to DAILY_LIMITS.classes -> next class on same day is BLOCKED!
+  while (state.dailyCaps.classesAttended < DAILY_LIMITS.classes) {
+    state = attendClassWithQuiz({ ...state, energy: 95, hour: 13 }, 'ubelt_campus', true);
+  }
+  assert.equal(canAttendClass({ ...state, energy: 95, hour: 15 }).ok, false);
 });
 
 test('ANTI-CHEAT: cannot spam sleep on morning to farm free weekly allowance', () => {

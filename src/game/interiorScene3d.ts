@@ -11,6 +11,7 @@ import {
 } from './interiorMaps';
 import { TILE_M, WORLD_SCALE } from './scale3d';
 import { ManilaTexturePack } from './textures3d';
+import { addLegoStuds, createLegoPlasticMat } from './legoMaterials';
 
 /**
  * Builds a bespoke, true-to-human-scale (TILE_M = 3.0m, human = 1.70m) 3D interior
@@ -26,12 +27,12 @@ export function buildEstablishmentInterior3D(
   const wM = def.cols * TILE_M;
   const hM = def.rows * TILE_M;
 
-  // 1. Base Floor Slab
-  const baseFloorMat = new THREE.MeshStandardMaterial({
-    color: def.floorColor,
+  // 1. Base LEGO Studded/Tiled Floor Slab
+  const baseFloorMat = createLegoPlasticMat(def.floorColor, {
     map: def.openAir ? textures.sidewalkMap : textures.asphaltMap,
-    roughness: def.openAir ? 0.88 : 0.72,
-    metalness: 0.05,
+    bumpMap: def.openAir ? textures.sidewalkBump : textures.asphaltBump,
+    bumpScale: 0.04,
+    roughness: 0.24,
   });
   const baseFloor = new THREE.Mesh(new THREE.PlaneGeometry(wM, hM), baseFloorMat);
   baseFloor.rotation.x = -Math.PI / 2;
@@ -39,36 +40,40 @@ export function buildEstablishmentInterior3D(
   baseFloor.receiveShadow = !isSoftwareGl;
   root.add(baseFloor);
 
-  // Materials
-  const wallMat = new THREE.MeshStandardMaterial({
-    color: def.wallColor,
-    roughness: 0.78,
-    metalness: 0.04,
+  // Glossy Injection-Molded LEGO ABS Materials
+  const wallMat = createLegoPlasticMat(def.wallColor, {
+    map: textures.buildingFacadeMap,
+    bumpMap: textures.buildingFacadeBump,
+    bumpScale: 0.05,
+    roughness: 0.24,
   });
-  const trimMat = new THREE.MeshStandardMaterial({
-    color: def.trimColor,
-    roughness: 0.55,
-    metalness: 0.12,
+  const trimMat = createLegoPlasticMat(def.trimColor, {
+    map: textures.roofTileMap,
+    bumpMap: textures.roofTileBump,
+    bumpScale: 0.05,
+    roughness: 0.22,
   });
-  const accentFloorMat = new THREE.MeshStandardMaterial({
-    color: def.accentColor,
-    roughness: 0.75,
+  const accentFloorMat = createLegoPlasticMat(def.accentColor, {
+    map: textures.sidewalkMap,
+    bumpMap: textures.sidewalkBump,
+    bumpScale: 0.04,
+    roughness: 0.24,
   });
-  const outdoorGrassMat = new THREE.MeshStandardMaterial({
-    color: '#1f7a3e',
+  const outdoorGrassMat = createLegoPlasticMat('#239a4b', {
     map: textures.grassMap,
-    roughness: 0.9,
+    bumpMap: textures.grassBump,
+    bumpScale: 0.06,
+    roughness: 0.26,
   });
-  const waterMat = new THREE.MeshStandardMaterial({
-    color: '#0284c7',
+  const waterMat = createLegoPlasticMat('#0ea5e9', {
     map: textures.waterMap,
-    roughness: 0.25,
-    metalness: 0.35,
+    bumpMap: textures.waterBump,
+    bumpScale: 0.05,
+    roughness: 0.14,
+    clearcoat: 0.85,
   });
-  const fenceMat = new THREE.MeshStandardMaterial({
-    color: def.theme === 'baywalk' ? '#cbd5e1' : '#334155',
-    roughness: 0.5,
-    metalness: 0.35,
+  const fenceMat = createLegoPlasticMat(def.theme === 'baywalk' ? '#cbd5e1' : '#334155', {
+    roughness: 0.24,
   });
 
   // Collect tile coordinates for instanced floor strips, walls, fences, and water
@@ -333,15 +338,13 @@ function addPropMesh(root: THREE.Group, prop: InteriorPropBox, isSoftwareGl: boo
   const wM = prop.w * TILE_M - 0.35;
   const dM = prop.h * TILE_M - 0.35;
 
-  const mainMat = new THREE.MeshStandardMaterial({
-    color: prop.color,
-    roughness: 0.65,
-    metalness: 0.08,
+  const mainMat = createLegoPlasticMat(prop.color, {
+    roughness: 0.24,
+    clearcoat: 0.58,
   });
-  const accentMat = new THREE.MeshStandardMaterial({
-    color: prop.accentColor ?? '#f8fafc',
-    roughness: 0.45,
-    metalness: 0.15,
+  const accentMat = createLegoPlasticMat(prop.accentColor ?? '#f8fafc', {
+    roughness: 0.22,
+    clearcoat: 0.62,
   });
 
   if (prop.kind === 'bed') {
@@ -467,7 +470,7 @@ function addPropMesh(root: THREE.Group, prop: InteriorPropBox, isSoftwareGl: boo
     return;
   }
 
-  // Generic crisp 3D desk / counter / wardrobe / copier / bench / cafe table / podium
+  // Brick-built LEGO desk / counter / wardrobe / copier / bench / cafe table with physical studs on top!
   const body = new THREE.Mesh(new THREE.BoxGeometry(wM, prop.heightM, dM), mainMat);
   body.position.set(cx, prop.heightM * 0.5, cz);
   body.castShadow = !isSoftwareGl;
@@ -477,4 +480,9 @@ function addPropMesh(root: THREE.Group, prop: InteriorPropBox, isSoftwareGl: boo
   const topCap = new THREE.Mesh(new THREE.BoxGeometry(wM + 0.12, 0.14, dM + 0.12), accentMat);
   topCap.position.set(cx, prop.heightM + 0.07, cz);
   root.add(topCap);
+
+  const studAnchor = new THREE.Group();
+  studAnchor.position.set(cx, 0, cz);
+  root.add(studAnchor);
+  addLegoStuds(studAnchor, wM - 0.1, dM - 0.1, prop.heightM + 0.14, accentMat, 0.65, 5, 4, 0.62);
 }

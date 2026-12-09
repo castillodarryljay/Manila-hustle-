@@ -447,10 +447,44 @@ export const LocationAndEventModal: React.FC<LocationAndEventModalProps> = ({
                   </div>
                   <div className="text-xs font-mono-num text-fuchsia-200 mt-0.5">
                     {regMiniCheck.ok
-                      ? '+5 to +11 Academics · +4 to +8 Social · Stamp clearance windows fast!'
+                      ? '+4 to +9 Academics · +₱40 to +₱110 Rebate · Stamp clearance windows fast!'
                       : regMiniCheck.reason}
                   </div>
                 </button>
+
+                {PART_TIME_JOBS.filter((j) => j.landmarkId === 'ubelt_campus').map((job) => {
+                  const jCheck = canStartSideHustle(progress, job);
+                  return (
+                    <button
+                      key={job.id}
+                      type="button"
+                      disabled={!jCheck.ok}
+                      onClick={() => onStartSideHustle(job, ubelt)}
+                      className="text-left p-3.5 border-2 bg-cyan-950/40 hover:bg-cyan-900/50 border-cyan-500/80 text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="font-semibold text-sm">Accept Hustle: {job.title}</span>
+                        <span className="font-mono-num text-sm font-bold text-amber-300 shrink-0">
+                          +₱{job.payPhp}
+                        </span>
+                      </div>
+                      <div className="text-xs text-cyan-200 mt-0.5">
+                        Deliver “{job.cargoLabel}” → {getLandmarkById(job.dropoffLandmarkId).name}
+                        {job.recommendedVehicle === 'jeepney' && (
+                          <span className="text-amber-300 font-semibold">
+                            {' '}
+                            · Sarao Jeep +₱{job.vehicleBonusPhp ?? 110}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs font-mono-num text-slate-300 mt-1">
+                        {jCheck.ok
+                          ? `-${job.energyCost} Energy · ${job.hoursCost} hrs · Follow CYAN beacon`
+                          : jCheck.reason}
+                      </div>
+                    </button>
+                  );
+                })}
               </>
             )}
 
@@ -519,7 +553,7 @@ export const LocationAndEventModal: React.FC<LocationAndEventModalProps> = ({
     const bg = getBackgroundMeta(progress.profile.background);
     const course = getCourseMeta(progress.profile.course);
     const cal = getPhCalendarInfo(progress.day, progress.hour, progress.profile.course);
-    const matchingJob = PART_TIME_JOBS.find((j) => j.landmarkId === landmark.id);
+    const matchingJobs = PART_TIME_JOBS.filter((j) => j.landmarkId === landmark.id);
     const matchingRomance = ROMANCE_CHARACTERS.find(
       (rc) => rc.favoriteSpotId === landmark.id
     );
@@ -536,7 +570,6 @@ export const LocationAndEventModal: React.FC<LocationAndEventModalProps> = ({
     const mealCheck = canEatMeal(progress);
     const unwindCheck = canUnwindLuneta(progress);
     const dateCheck = canRomanceDate(progress);
-    const jobCheck = matchingJob ? canStartSideHustle(progress, matchingJob) : null;
     const miniGameCheck = landmarkMiniGameId
       ? canPlayLandmarkMiniGame(progress, landmarkMiniGameId)
       : null;
@@ -638,21 +671,56 @@ export const LocationAndEventModal: React.FC<LocationAndEventModalProps> = ({
             )}
 
             {zone.actionKind === 'dorm_rent' && (
-              <button
-                type="button"
-                disabled={!rentCheck.ok}
-                onClick={() => onQuickLandmarkAction('dorm_rent', landmark)}
-                className="text-left p-3.5 border-2 bg-slate-900 hover:bg-amber-950/50 border-slate-600 hover:border-amber-400 text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <div className="font-semibold text-sm">
-                  Pay Aling Nena Weekly Rent In Person (₱{bg.weeklyRent})
-                </div>
-                <div className="text-xs font-mono-num text-amber-300 mt-0.5">
-                  {rentCheck.ok
-                    ? 'Extends bedspace clearance by 7 days · +4 Social'
-                    : rentCheck.reason}
-                </div>
-              </button>
+              <>
+                <button
+                  type="button"
+                  disabled={!rentCheck.ok}
+                  onClick={() => onQuickLandmarkAction('dorm_rent', landmark)}
+                  className="text-left p-3.5 border-2 bg-slate-900 hover:bg-amber-950/50 border-slate-600 hover:border-amber-400 text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <div className="font-semibold text-sm">
+                    Pay Aling Nena Weekly Rent In Person (₱{bg.weeklyRent})
+                  </div>
+                  <div className="text-xs font-mono-num text-amber-300 mt-0.5">
+                    {rentCheck.ok
+                      ? 'Extends bedspace clearance by 7 days · +4 Social'
+                      : rentCheck.reason}
+                  </div>
+                </button>
+                {matchingJobs.map((job) => {
+                  const jCheck = canStartSideHustle(progress, job);
+                  return (
+                    <button
+                      key={job.id}
+                      type="button"
+                      disabled={!jCheck.ok}
+                      onClick={() => onStartSideHustle(job, landmark)}
+                      className="text-left p-3.5 border-2 bg-cyan-950/40 hover:bg-cyan-900/50 border-cyan-500/80 text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="font-semibold text-sm">Accept Hustle: {job.title}</span>
+                        <span className="font-mono-num text-sm font-bold text-amber-300 shrink-0">
+                          +₱{job.payPhp}
+                        </span>
+                      </div>
+                      <div className="text-xs text-cyan-200 mt-0.5">
+                        Deliver “{job.cargoLabel}” → {getLandmarkById(job.dropoffLandmarkId).name}
+                        {job.recommendedVehicle === 'motorbike' && (
+                          <span className="text-emerald-300 font-semibold">
+                            {' '}
+                            · Grab Moto +₱{job.vehicleBonusPhp ?? 100}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs font-mono-num text-slate-300 mt-1">
+                        {jCheck.ok
+                          ? `-${job.energyCost} Energy · ${job.hoursCost} hrs · Hop on your parked Grab Motorbike!`
+                          : jCheck.reason}
+                      </div>
+                    </button>
+                  );
+                })}
+              </>
             )}
 
             {zone.actionKind === 'wardrobe' && (
@@ -726,35 +794,46 @@ export const LocationAndEventModal: React.FC<LocationAndEventModalProps> = ({
               </button>
             )}
 
-            {zone.actionKind === 'side_hustle' && matchingJob && jobCheck && (
-              <button
-                type="button"
-                disabled={!jobCheck.ok}
-                onClick={() => onStartSideHustle(matchingJob, landmark)}
-                className="text-left p-3.5 border-2 bg-cyan-950/40 hover:bg-cyan-900/50 border-cyan-500/80 text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <div className="flex items-baseline justify-between gap-2">
-                  <span className="font-semibold text-sm">
-                    Accept Hustle: {matchingJob.title}
-                  </span>
-                  <span className="font-mono-num text-sm font-bold text-amber-300 shrink-0">
-                    +₱
-                    {matchingJob.payPhp +
-                      (matchingJob.preferredCourse === progress.profile.course
-                        ? matchingJob.bonusPhp
-                        : 0)}
-                  </span>
-                </div>
-                <div className="text-xs text-cyan-200 mt-0.5">
-                  Deliver “{matchingJob.cargoLabel}” → {getLandmarkById(matchingJob.dropoffLandmarkId).name}
-                </div>
-                <div className="text-xs font-mono-num text-slate-300 mt-1">
-                  {jobCheck.ok
-                    ? `-${matchingJob.energyCost} Energy · ${matchingJob.hoursCost} hrs · Follow CYAN beacon to get paid`
-                    : jobCheck.reason}
-                </div>
-              </button>
-            )}
+            {zone.actionKind === 'side_hustle' &&
+              matchingJobs.map((job) => {
+                const jobCheck = canStartSideHustle(progress, job);
+                return (
+                  <button
+                    key={job.id}
+                    type="button"
+                    disabled={!jobCheck.ok}
+                    onClick={() => onStartSideHustle(job, landmark)}
+                    className="text-left p-3.5 border-2 bg-cyan-950/40 hover:bg-cyan-900/50 border-cyan-500/80 text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="font-semibold text-sm">
+                        Accept Hustle: {job.title}
+                      </span>
+                      <span className="font-mono-num text-sm font-bold text-amber-300 shrink-0">
+                        +₱
+                        {job.payPhp +
+                          (job.preferredCourse === progress.profile.course
+                            ? job.bonusPhp
+                            : 0)}
+                      </span>
+                    </div>
+                    <div className="text-xs text-cyan-200 mt-0.5">
+                      Deliver “{job.cargoLabel}” → {getLandmarkById(job.dropoffLandmarkId).name}
+                      {job.recommendedVehicle === 'motorbike' && (
+                        <span className="text-emerald-300 font-semibold">
+                          {' '}
+                          · Grab Moto +₱{job.vehicleBonusPhp ?? 100}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xs font-mono-num text-slate-300 mt-1">
+                      {jobCheck.ok
+                        ? `-${job.energyCost} Energy · ${job.hoursCost} hrs · Follow CYAN beacon to get paid`
+                        : jobCheck.reason}
+                    </div>
+                  </button>
+                );
+              })}
 
             {zone.actionKind === 'romance_date' && matchingRomance && (
               <button
@@ -836,7 +915,7 @@ export const LocationAndEventModal: React.FC<LocationAndEventModalProps> = ({
   const { landmark } = interaction;
   const bg = getBackgroundMeta(progress.profile.background);
   const course = getCourseMeta(progress.profile.course);
-  const matchingJob = PART_TIME_JOBS.find((j) => j.landmarkId === landmark.id);
+  const matchingJobs = PART_TIME_JOBS.filter((j) => j.landmarkId === landmark.id);
   const matchingRomance = ROMANCE_CHARACTERS.find(
     (rc) => rc.favoriteSpotId === landmark.id
   );
@@ -849,7 +928,6 @@ export const LocationAndEventModal: React.FC<LocationAndEventModalProps> = ({
   const mealCheck = canEatMeal(progress);
   const unwindCheck = canUnwindLuneta(progress);
   const dateCheck = canRomanceDate(progress);
-  const jobCheck = matchingJob ? canStartSideHustle(progress, matchingJob) : null;
   const landmarkMiniGameId = getLandmarkMiniGameId(landmark.id);
   const landmarkMiniGameMeta = landmarkMiniGameId ? getMiniGameMeta(landmarkMiniGameId) : null;
   const miniGameCheck = landmarkMiniGameId
@@ -912,7 +990,7 @@ export const LocationAndEventModal: React.FC<LocationAndEventModalProps> = ({
               className="text-left p-3.5 border-2 bg-emerald-950/55 hover:bg-emerald-900/65 border-emerald-400 text-white cursor-pointer"
             >
               <div className="font-semibold text-sm text-emerald-200">
-                Walk Inside Campus (3D School Interior Map)
+                Walk Inside Campus (School Interior Map)
               </div>
               <div className="text-xs font-mono-num text-emerald-300 mt-0.5">
                 Explore Room 201, Registrar, Library, ₱55 Canteen &amp; Campus Classmates!
@@ -925,7 +1003,7 @@ export const LocationAndEventModal: React.FC<LocationAndEventModalProps> = ({
               className="text-left p-3.5 border-2 bg-sky-950/55 hover:bg-sky-900/65 border-sky-400 text-white cursor-pointer"
             >
               <div className="font-semibold text-sm text-sky-200">
-                Walk Inside {landmark.shortName} (3D Interior Map)
+                Walk Inside {landmark.shortName} (Interior Map)
               </div>
               <div className="text-xs font-mono-num text-sky-300 mt-0.5">
                 Explore true-to-scale rooms, stations, and local NPCs inside!
@@ -1044,36 +1122,46 @@ export const LocationAndEventModal: React.FC<LocationAndEventModalProps> = ({
             </button>
           )}
 
-          {/* Real Physical Cross-City Side Hustle Contract */}
-          {matchingJob && jobCheck && (
-            <button
-              type="button"
-              disabled={!jobCheck.ok}
-              onClick={() => onStartSideHustle(matchingJob, landmark)}
-              className="text-left p-3.5 border-2 bg-cyan-950/40 hover:bg-cyan-900/50 border-cyan-500/80 text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="font-semibold text-sm">
-                  Accept Hustle: {matchingJob.title}
-                </span>
-                <span className="font-mono-num text-sm font-bold text-amber-300 shrink-0">
-                  +₱
-                  {matchingJob.payPhp +
-                    (matchingJob.preferredCourse === progress.profile.course
-                      ? matchingJob.bonusPhp
-                      : 0)}
-                </span>
-              </div>
-              <div className="text-xs text-cyan-200 mt-0.5">
-                Deliver “{matchingJob.cargoLabel}” → {getLandmarkById(matchingJob.dropoffLandmarkId).name}
-              </div>
-              <div className="text-xs font-mono-num text-slate-300 mt-1">
-                {jobCheck.ok
-                  ? `-${matchingJob.energyCost} Energy · ${matchingJob.hoursCost} hrs · Follow CYAN beacon to get paid`
-                  : jobCheck.reason}
-              </div>
-            </button>
-          )}
+          {/* Real Physical Cross-City Side Hustle Contracts (including Grab Motorbike Deliveries!) */}
+          {matchingJobs.map((job) => {
+            const jobCheck = canStartSideHustle(progress, job);
+            return (
+              <button
+                key={job.id}
+                type="button"
+                disabled={!jobCheck.ok}
+                onClick={() => onStartSideHustle(job, landmark)}
+                className="text-left p-3.5 border-2 bg-cyan-950/40 hover:bg-cyan-900/50 border-cyan-500/80 text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="font-semibold text-sm">
+                    Accept Hustle: {job.title}
+                  </span>
+                  <span className="font-mono-num text-sm font-bold text-amber-300 shrink-0">
+                    +₱
+                    {job.payPhp +
+                      (job.preferredCourse === progress.profile.course
+                        ? job.bonusPhp
+                        : 0)}
+                  </span>
+                </div>
+                <div className="text-xs text-cyan-200 mt-0.5">
+                  Deliver “{job.cargoLabel}” → {getLandmarkById(job.dropoffLandmarkId).name}
+                  {job.recommendedVehicle === 'motorbike' && (
+                    <span className="text-emerald-300 font-semibold">
+                      {' '}
+                      · Grab Moto +₱{job.vehicleBonusPhp ?? 100}
+                    </span>
+                  )}
+                </div>
+                <div className="text-xs font-mono-num text-slate-300 mt-1">
+                  {jobCheck.ok
+                    ? `-${job.energyCost} Energy · ${job.hoursCost} hrs · Follow CYAN beacon to get paid`
+                    : jobCheck.reason}
+                </div>
+              </button>
+            );
+          })}
 
           {/* Campus Romance Date (Capped 1/day) */}
           {matchingRomance && (

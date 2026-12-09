@@ -352,6 +352,19 @@ class ManilaAudioEngine {
       this.tone(n, 0.22, 'sawtooth', 0.2, undefined, idx * 0.16);
     });
   }
+
+  public playBrickClatter(intensity = 1): void {
+    const vol = Math.min(0.28, 0.12 + intensity * 0.12);
+    // Crisp high-frequency plastic ABS brick clicks
+    this.tone(920, 0.045, 'triangle', vol, 480);
+    this.tone(1340, 0.035, 'square', vol * 0.55, 760, 0.035);
+    this.tone(680, 0.055, 'triangle', vol * 0.7, 320, 0.075);
+  }
+
+  public playStudPickup(): void {
+    this.tone(1046, 0.06, 'sine', 0.18, 1318);
+    this.tone(1568, 0.11, 'triangle', 0.2, undefined, 0.055);
+  }
 }
 
 export const audioEngine = new ManilaAudioEngine();

@@ -47,6 +47,13 @@ import {
   MIDNIGHT_JEEP_WIGGLE_SEC,
 } from './simulation';
 import { audioEngine } from './audio';
+import {
+  createInitialManilaPhysicsProps,
+  createInitialSchoolPhysicsProps,
+  LegoBrickDebris,
+  LegoPhysicsProp,
+  stepLegoPhysics,
+} from './legoPhysics';
 
 export const MIDNIGHT_JEEP_NPC_ID = 'npc_midnight_luna';
 // Hidden along the secluded far-west Manila Bay shoreline (south end of Roxas Blvd, off all main routes!)
@@ -115,6 +122,8 @@ export interface WorldSimulation {
   nearbySchoolZone: SchoolZone | null;
   nearbyInteriorZone: InteriorZone | null;
   midnightEgg: MidnightEasterEggState;
+  physicsProps: LegoPhysicsProp[];
+  brickDebris: LegoBrickDebris[];
   timeAccumulatorSec: number;
   eventCooldownSec: number;
 }
@@ -165,10 +174,11 @@ function createVehicle(
     signboard = 'UV-FX';
     maxSpeed = 200;
   } else if (kind === 'motorbike') {
-    primaryColor = '#ef4444';
-    accentColor = '#111827';
-    signboard = 'MOTO';
-    maxSpeed = 235;
+    const isGrabStarter = id === 'v_starter_grab_moto';
+    primaryColor = isGrabStarter ? '#00b14f' : '#ef4444';
+    accentColor = isGrabStarter ? '#f8fafc' : '#111827';
+    signboard = isGrabStarter ? 'GRAB-MOTO' : 'MOTO';
+    maxSpeed = isGrabStarter ? 248 : 235;
   }
 
   const angle =
@@ -199,7 +209,8 @@ function createVehicle(
     accentColor,
     signboard,
     isPlayerDriven: false,
-    parkedByPlayer: id === 'v_starter_jeep' || id === 'v_starter_trike',
+    parkedByPlayer:
+      id === 'v_starter_jeep' || id === 'v_starter_trike' || id === 'v_starter_grab_moto',
     aiAxis,
     aiDir,
     corridor,
@@ -484,8 +495,10 @@ function createManilaNpcs(): NpcEntity[] {
 export function createInitialWorld(): WorldSimulation {
   const vehicles: VehicleEntity[] = [];
 
+  // Parked bright-green LEGO Grab Delivery Motorbike right outside Sampaloc Dorm for instant Grab delivery runs!
+  vehicles.push(createVehicle('v_starter_grab_moto', 'motorbike', 64.0, 12, 'h', 1, 'espana', 2));
   // Parked starter Sarao Jeepney on España south curb lane (clear of moving AI lanes y=10,11!)
-  vehicles.push(createVehicle('v_starter_jeep', 'jeepney', 64, 12, 'h', -1, 'espana', 0));
+  vehicles.push(createVehicle('v_starter_jeep', 'jeepney', 67.2, 12, 'h', -1, 'espana', 0));
   // Parked TODA Tricycle on Recto south curb lane near U-Belt Campus (clear of moving AI lanes y=14,15!)
   vehicles.push(createVehicle('v_starter_trike', 'tricycle', 51, 16, 'h', 1, 'recto', 1));
 
@@ -619,6 +632,11 @@ export function createInitialWorld(): WorldSimulation {
         tip: 'A mysterious neon jeepney spotted late at night.',
       },
     },
+    physicsProps: [
+      ...createInitialManilaPhysicsProps(),
+      ...createInitialSchoolPhysicsProps(),
+    ],
+    brickDebris: [],
     timeAccumulatorSec: 0,
     eventCooldownSec: 145,
   };
@@ -1104,12 +1122,20 @@ export function stepVehicleDrivePhysics(
   // Spin wheels proportional to distance traveled
   v.wheelSpin += fwdSpeed * dt * 0.14;
 
-  // Dynamic 3D suspension pitch (acceleration squats rear, braking dips nose) & cornering roll!
+  // Dynamic 3D suspension pitch (acceleration wheelie/squat, braking nose-dip) & motorbike/car cornering lean!
   const accelDelta = (v.speed - prevSpeed) / Math.max(dt, 0.001);
-  const targetPitch = Math.max(-0.14, Math.min(0.14, -accelDelta * 0.00035));
+  const isMoto = v.kind === 'motorbike';
+  const targetPitch = Math.max(
+    isMoto ? -0.22 : -0.14,
+    Math.min(isMoto ? 0.22 : 0.14, -accelDelta * (isMoto ? 0.00055 : 0.00035))
+  );
   const targetRoll = Math.max(
-    -0.22,
-    Math.min(0.22, (latSpeed * 0.0032 + angularDelta * 0.015) * (v.speed / maxSpd))
+    isMoto ? -0.36 : -0.22,
+    Math.min(
+      isMoto ? 0.36 : 0.22,
+      (latSpeed * (isMoto ? 0.0045 : 0.0032) + angularDelta * (isMoto ? 0.032 : 0.015)) *
+        (v.speed / maxSpd)
+    )
   );
   v.pitch += (targetPitch - v.pitch) * Math.min(1, dt * 10);
   v.roll += (targetRoll - v.roll) * Math.min(1, dt * 10);
@@ -1153,7 +1179,8 @@ export function stepWorldSimulation(
   onInteractSchoolZone?: (zone: SchoolZone) => void,
   onInteractInteriorZone?: (zone: InteriorZone, landmarkId: string) => void,
   onCompleteMidnightEgg?: () => void,
-  onMidnightJeepSpawned?: () => void
+  onMidnightJeepSpawned?: () => void,
+  onCollectStudCash?: (cashPhp: number) => void
 ): void {
   const dt = Math.min(rawDt, 0.05);
 
@@ -1287,10 +1314,33 @@ export function stepWorldSimulation(
         player.y = nextY;
       }
       player.walkDist += moved;
+      player.vx = nx * indoorWalkSpeed;
+      player.vy = ny * indoorWalkSpeed;
+    } else {
+      player.vx = 0;
+      player.vy = 0;
     }
 
     player.x = Math.max(TILE_SIZE * 1.2, Math.min(SCHOOL_WIDTH - TILE_SIZE * 1.2, player.x));
     player.y = Math.max(TILE_SIZE * 1.2, Math.min(SCHOOL_HEIGHT - TILE_SIZE * 1.2, player.y));
+
+    // Live LEGO Rigid-Body Physics inside U-Belt Campus (bouncing basketballs, gym cones, courtyard studs!)
+    const schoolPhys = stepLegoPhysics(
+      world.physicsProps,
+      world.brickDebris,
+      dt,
+      'school',
+      player,
+      [],
+      (px, py) => isSchoolPointSolid(px, py, 5)
+    );
+    if (schoolPhys.clatterIntensity > 0.1) {
+      audioEngine.playBrickClatter(schoolPhys.clatterIntensity);
+    }
+    if (schoolPhys.cashEarned > 0) {
+      audioEngine.playStudPickup();
+      onCollectStudCash?.(schoolPhys.cashEarned);
+    }
 
     const camLerp = 1 - Math.exp(-8.5 * dt);
     world.cameraX += (player.x - world.cameraX) * camLerp;
@@ -1994,6 +2044,8 @@ export function stepWorldSimulation(
         player.y = nextY;
       }
       player.walkDist += moved;
+      player.vx = nx * walkSpeed;
+      player.vy = ny * walkSpeed;
 
       if (flooded && moved > 0 && Math.random() < dt * 12) {
         spawnParticle(
@@ -2009,11 +2061,34 @@ export function stepWorldSimulation(
           36
         );
       }
+    } else {
+      player.vx = 0;
+      player.vy = 0;
     }
   }
 
   player.x = Math.max(TILE_SIZE * 2, Math.min(WORLD_WIDTH - TILE_SIZE * 2, player.x));
   player.y = Math.max(TILE_SIZE * 2, Math.min(WORLD_HEIGHT - TILE_SIZE * 2, player.y));
+
+  // Live LEGO Rigid-Body Physics across Metro Manila (cones, cargo crates, barrels, gold LEGO studs & brick bursts!)
+  const manilaPhys = stepLegoPhysics(
+    world.physicsProps,
+    world.brickDebris,
+    dt,
+    'manila',
+    player,
+    world.vehicles
+  );
+  if (manilaPhys.clatterIntensity > 0.1) {
+    audioEngine.playBrickClatter(manilaPhys.clatterIntensity);
+  }
+  if (manilaPhys.cameraShake > 0) {
+    world.trauma = Math.min(1, world.trauma + manilaPhys.cameraShake);
+  }
+  if (manilaPhys.cashEarned > 0) {
+    audioEngine.playStudPickup();
+    onCollectStudCash?.(manilaPhys.cashEarned);
+  }
 
   const camLerp = 1 - Math.exp(-8.5 * dt);
   world.cameraX += (player.x - world.cameraX) * camLerp;

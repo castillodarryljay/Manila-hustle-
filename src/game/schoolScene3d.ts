@@ -17,6 +17,7 @@ import {
 } from './schoolMap';
 import { TILE_M, WORLD_SCALE } from './scale3d';
 import { ManilaTexturePack } from './textures3d';
+import { createLegoPlasticMat, createLegoTransMat } from './legoMaterials';
 
 /**
  * Builds the true-to-human-scale 3D U-Belt State University Campus (168m x 138m).
@@ -131,115 +132,123 @@ export function buildSchoolCampus3D(
     root.add(inst);
   };
 
-  // Floor Surface Materials (clean, distinct, sunlit Philippine university surfaces)
+  // Floor Surface Materials (Realistic glossy LEGO studded baseplates & smooth LEGO tiles!)
   addFloorInst(
     hallTiles,
-    new THREE.MeshStandardMaterial({
+    createLegoPlasticMat('#ece6d8', {
       map: textures.sidewalkMap,
-      color: '#ece6d8', // polished terrazzo covered breezeway
-      roughness: 0.52,
+      bumpMap: textures.sidewalkBump,
+      bumpScale: 0.04,
+      roughness: 0.24,
     }),
     -0.08
   );
   addFloorInst(
     quadTiles,
-    new THREE.MeshStandardMaterial({
+    createLegoPlasticMat('#cbd5e1', {
       map: textures.sidewalkMap,
-      color: '#cbd5e1', // sunlit stone courtyard flagstone
-      roughness: 0.84,
+      bumpMap: textures.sidewalkBump,
+      bumpScale: 0.05,
+      roughness: 0.28,
     }),
     -0.11
   );
   addFloorInst(
     grassTiles,
-    new THREE.MeshStandardMaterial({
+    createLegoPlasticMat('#2f9e52', {
       map: textures.grassMap,
-      color: '#2f8548',
-      roughness: 0.92,
+      bumpMap: textures.grassBump,
+      bumpScale: 0.06,
+      roughness: 0.26,
     }),
     -0.07
   );
   addFloorInst(
     classTiles,
-    new THREE.MeshStandardMaterial({
-      color: '#d9c5a0', // warm hardwood/linoleum lecture hall floor
-      roughness: 0.72,
+    createLegoPlasticMat('#e5cfa5', {
+      map: textures.asphaltMap,
+      bumpMap: textures.asphaltBump,
+      bumpScale: 0.03,
+      roughness: 0.22,
     }),
     -0.08
   );
   addFloorInst(
     regTiles,
-    new THREE.MeshStandardMaterial({
+    createLegoPlasticMat('#d1d8e0', {
       map: textures.sidewalkMap,
-      color: '#d1d8e0', // cool slate administration lobby floor
-      roughness: 0.58,
+      bumpMap: textures.sidewalkBump,
+      bumpScale: 0.04,
+      roughness: 0.24,
     }),
     -0.08
   );
   addFloorInst(
     libTiles,
-    new THREE.MeshStandardMaterial({
-      color: '#5b5685', // quiet carpeted university library floor
-      roughness: 0.9,
+    createLegoPlasticMat('#6366f1', {
+      map: textures.sidewalkMap,
+      bumpMap: textures.sidewalkBump,
+      bumpScale: 0.04,
+      roughness: 0.3,
     }),
     -0.08
   );
   addFloorInst(
     cantTiles,
-    new THREE.MeshStandardMaterial({
+    createLegoPlasticMat('#f5c99b', {
       map: textures.sidewalkMap,
-      color: '#e5c6a8', // warm terracotta canteen floor
-      roughness: 0.68,
+      bumpMap: textures.sidewalkBump,
+      bumpScale: 0.04,
+      roughness: 0.24,
     }),
     -0.08
   );
   addFloorInst(
     courtTiles,
-    new THREE.MeshStandardMaterial({
-      color: '#1d4ed8', // classic Philippine painted royal-blue outdoor basketball court
-      roughness: 0.76,
+    createLegoPlasticMat('#1d4ed8', {
+      map: textures.asphaltMap,
+      bumpMap: textures.asphaltBump,
+      bumpScale: 0.025,
+      roughness: 0.2,
+      clearcoat: 0.72,
     }),
     -0.07
   );
 
   // =========================================================================
-  // AUTHENTIC PHILIPPINE UNIVERSITY STUCCO WALLS (NO APARTMENT WINDOW TEXTURE!)
+  // REALISTIC LEGO ABS BRICK UNIVERSITY WALLS & STUDDED CRIMSON ROOFS
   // =========================================================================
-  const creamStuccoMat = new THREE.MeshStandardMaterial({
-    color: '#f3ede0', // classic Philippine state university warm cream plaster
-    roughness: 0.82,
-    metalness: 0.02,
+  const creamStuccoMat = createLegoPlasticMat('#f5efe0', {
+    map: textures.buildingFacadeMap,
+    bumpMap: textures.buildingFacadeBump,
+    bumpScale: 0.05,
+    roughness: 0.24,
   });
-  const wainscotMat = new THREE.MeshStandardMaterial({
-    color: '#7f1d1d', // U-Belt crimson lower masonry wainscot trim
-    roughness: 0.78,
+  const wainscotMat = createLegoPlasticMat('#991b1b', {
+    roughness: 0.22,
+    clearcoat: 0.62,
   });
-  const corniceRoofMat = new THREE.MeshStandardMaterial({
+  const corniceRoofMat = createLegoPlasticMat('#b91c1c', {
     map: textures.roofTileMap,
-    color: '#991b1b', // deep crimson terracotta Philippine campus roofing
-    roughness: 0.64,
+    bumpMap: textures.roofTileBump,
+    bumpScale: 0.06,
+    roughness: 0.22,
+    clearcoat: 0.65,
   });
-  const whiteColumnMat = new THREE.MeshStandardMaterial({
-    color: '#f8fafc',
-    roughness: 0.52,
+  const whiteColumnMat = createLegoPlasticMat('#f8fafc', {
+    roughness: 0.2,
+    clearcoat: 0.65,
   });
-  const woodMat = new THREE.MeshStandardMaterial({ color: '#78350f', roughness: 0.74 });
-  const lightWoodMat = new THREE.MeshStandardMaterial({ color: '#b45309', roughness: 0.72 });
-  const darkSlateMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.55 });
-  const goldMat = new THREE.MeshStandardMaterial({
-    color: '#facc15',
+  const woodMat = createLegoPlasticMat('#92400e', { roughness: 0.26 });
+  const lightWoodMat = createLegoPlasticMat('#d97706', { roughness: 0.24 });
+  const darkSlateMat = createLegoPlasticMat('#1e293b', { roughness: 0.26 });
+  const goldMat = createLegoPlasticMat('#facc15', {
     emissive: '#b45309',
     emissiveIntensity: 0.22,
-    roughness: 0.32,
-    metalness: 0.55,
-  });
-  const glassMat = new THREE.MeshStandardMaterial({
-    color: '#bae6fd',
-    transparent: true,
-    opacity: 0.48,
-    roughness: 0.14,
+    roughness: 0.18,
     metalness: 0.35,
   });
+  const glassMat = createLegoTransMat('#7dd3fc', 0.52);
 
   const buildStuccoWalls = (coords: Array<[number, number]>, wallH: number, capHeight: number) => {
     if (coords.length === 0) return;
@@ -560,30 +569,45 @@ export function buildSchoolCampus3D(
     [15.0, 42.0, 0.96],
     [38.0, 42.5, 0.94],
   ];
-  const trunkGeo = new THREE.CylinderGeometry(0.32, 0.52, 4.8, 7);
+  // Brick-Built Stacked LEGO Acacia Trees (cylinder brick trunks + tiered LEGO plate foliage!)
+  const trunkGeo = new THREE.CylinderGeometry(0.45, 0.56, 4.8, 10);
   const trunkInst = new THREE.InstancedMesh(trunkGeo, woodMat, treeCoords.length);
-  const crownGeo = new THREE.DodecahedronGeometry(3.4, 1);
-  const crownMat = new THREE.MeshStandardMaterial({ color: '#166534', roughness: 0.85 });
-  const crownInst = new THREE.InstancedMesh(crownGeo, crownMat, treeCoords.length);
+  const crownBaseGeo = new THREE.BoxGeometry(5.8, 1.5, 5.8);
+  const crownTopGeo = new THREE.BoxGeometry(3.8, 1.35, 3.8);
+  const crownMat = createLegoPlasticMat('#16a34a', {
+    map: textures.grassMap,
+    bumpMap: textures.grassBump,
+    bumpScale: 0.06,
+    roughness: 0.24,
+  });
+  const crownInst = new THREE.InstancedMesh(crownBaseGeo, crownMat, treeCoords.length);
+  const crownTopInst = new THREE.InstancedMesh(crownTopGeo, crownMat, treeCoords.length);
   crownInst.castShadow = !isSoftwareGl;
+  crownTopInst.castShadow = !isSoftwareGl;
 
   treeCoords.forEach(([tx, ty, sc], i) => {
     const x = tx * TILE_M;
     const z = ty * TILE_M;
     dummy.position.set(x, 2.4 * sc, z);
-    dummy.rotation.set(0, i * 0.7, 0);
+    dummy.rotation.set(0, 0, 0);
     dummy.scale.set(sc, sc, sc);
     dummy.updateMatrix();
     trunkInst.setMatrixAt(i, dummy.matrix);
 
-    dummy.position.set(x, 6.2 * sc, z);
-    dummy.scale.set(1.28 * sc, 0.72 * sc, 1.28 * sc);
+    dummy.position.set(x, 5.4 * sc, z);
+    dummy.scale.set(sc, sc, sc);
     dummy.updateMatrix();
     crownInst.setMatrixAt(i, dummy.matrix);
+
+    dummy.position.set(x, 6.75 * sc, z);
+    dummy.scale.set(sc, sc, sc);
+    dummy.updateMatrix();
+    crownTopInst.setMatrixAt(i, dummy.matrix);
   });
   trunkInst.instanceMatrix.needsUpdate = true;
   crownInst.instanceMatrix.needsUpdate = true;
-  root.add(trunkInst, crownInst);
+  crownTopInst.instanceMatrix.needsUpdate = true;
+  root.add(trunkInst, crownInst, crownTopInst);
 
   // Concrete Student Tambayan Benches lining the Central Quad walkways (0.48m seat height)
   const benchCoords: Array<[number, number, number]> = [

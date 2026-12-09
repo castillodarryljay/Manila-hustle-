@@ -86,7 +86,13 @@ export type MiniGameId =
   | 'pack_bag'
   | 'registrar_rush'
   | 'tusok_grill'
-  | 'jeepney_sukli';
+  | 'jeepney_sukli'
+  | 'grab_motor_dash'
+  | 'barista_brew'
+  | 'bpo_typing'
+  | 'campus_hoops'
+  | 'pisonet_debug'
+  | 'baywalk_photo';
 
 export type MiniGameRank = 'gold' | 'silver' | 'bronze';
 
@@ -241,6 +247,8 @@ export interface PartTimeJob {
   hoursCost: number;
   preferredCourse?: CourseId;
   bonusPhp: number;
+  recommendedVehicle?: VehicleKind;
+  vehicleBonusPhp?: number;
   academicDelta: number;
   socialDelta: number;
   description: string;
@@ -254,6 +262,8 @@ export interface ActiveSideHustle {
   dropoffLandmarkId: string;
   payPhp: number;
   bonusApplied: boolean;
+  recommendedVehicle?: VehicleKind;
+  vehicleBonusPhp?: number;
   remainingEnergyCost: number;
   hoursCost: number;
   academicDelta: number;
@@ -279,6 +289,7 @@ export interface QuestStep {
   targetLandmarkId: string;
   actionType: QuestActionType;
   miniGameId?: MiniGameId;
+  recommendedVehicle?: VehicleKind;
   requiredCash?: number;
   rewardCash?: number;
   rewardAcademics?: number;

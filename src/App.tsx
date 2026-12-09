@@ -15,6 +15,7 @@ import {
   SchoolZone,
   StudentProgressState,
   TransitRoute,
+  VehicleKind,
 } from './game/types';
 import {
   academicsToGwa,
@@ -371,6 +372,7 @@ export default function App() {
   const pendingJumpRef = useRef(false);
   const pendingInteractRef = useRef(false);
   const pendingHornRef = useRef(false);
+  const lastVehicleKindRef = useRef<VehicleKind | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const fadeTimerRef = useRef<number | null>(null);
 
@@ -730,7 +732,11 @@ export default function App() {
     (lm: Landmark) => {
       const cur = progressRef.current;
       if (!cur.activeHustle || cur.activeHustle.dropoffLandmarkId !== lm.id) return;
-      const next = completeActiveSideHustle(cur, lm.id);
+      const world = worldRef.current;
+      const driven = world.player.inVehicleId
+        ? world.vehicles.find((v) => v.id === world.player.inVehicleId)?.kind ?? null
+        : lastVehicleKindRef.current;
+      const next = completeActiveSideHustle(cur, lm.id, driven);
       audioEngine.playCashChime();
       spawnCelebrationBurst(worldRef.current, '#22d3ee');
       saveProgressToStorage(next);
@@ -834,7 +840,11 @@ export default function App() {
         !isQuestHere &&
         !isDailyHere
       ) {
-        const next = completeActiveSideHustle(cur, lm.id);
+        const world = worldRef.current;
+        const driven = world.player.inVehicleId
+          ? world.vehicles.find((v) => v.id === world.player.inVehicleId)?.kind ?? null
+          : lastVehicleKindRef.current;
+        const next = completeActiveSideHustle(cur, lm.id, driven);
         audioEngine.playCashChime();
         spawnCelebrationBurst(worldRef.current, '#22d3ee');
         saveProgressToStorage(next);
@@ -959,6 +969,20 @@ export default function App() {
     commitProgress(next, true, true);
   }, [commitProgress]);
 
+  const handleCollectStudCash = useCallback(
+    (cashPhp: number) => {
+      const cur = progressRef.current;
+      if (cur.outcome !== 'none' || cashPhp <= 0) return;
+      const next: StudentProgressState = {
+        ...cur,
+        cash: cur.cash + cashPhp,
+        lastToast: `+₱${cashPhp} LEGO Stud collected!`,
+      };
+      commitProgress(next, true, true);
+    },
+    [commitProgress]
+  );
+
   const callbacksRef = useRef({
     onInteractLandmark: handleInteractLandmark,
     onInteractNpc: handleInteractNpc,
@@ -966,6 +990,7 @@ export default function App() {
     onInteractInteriorZone: handleInteractInteriorZone,
     onTriggerWorldBulletin: handleTriggerWorldBulletin,
     onCompleteMidnightEgg: handleCompleteMidnightEgg,
+    onCollectStudCash: handleCollectStudCash,
     commitProgress,
   });
   callbacksRef.current = {
@@ -975,6 +1000,7 @@ export default function App() {
     onInteractInteriorZone: handleInteractInteriorZone,
     onTriggerWorldBulletin: handleTriggerWorldBulletin,
     onCompleteMidnightEgg: handleCompleteMidnightEgg,
+    onCollectStudCash: handleCollectStudCash,
     commitProgress,
   };
 
@@ -1085,8 +1111,18 @@ export default function App() {
           (npc) => callbacksRef.current.onInteractNpc(npc),
           (zone) => callbacksRef.current.onInteractSchoolZone(zone),
           (iz) => callbacksRef.current.onInteractInteriorZone(iz),
-          () => callbacksRef.current.onCompleteMidnightEgg()
+          () => callbacksRef.current.onCompleteMidnightEgg(),
+          undefined,
+          (cashPhp: number) => callbacksRef.current.onCollectStudCash(cashPhp)
         );
+        if (worldRef.current.player.inVehicleId) {
+          const activeVeh = worldRef.current.vehicles.find(
+            (v) => v.id === worldRef.current.player.inVehicleId
+          );
+          if (activeVeh) {
+            lastVehicleKindRef.current = activeVeh.kind;
+          }
+        }
         needsRender = true;
       }
 
@@ -1474,6 +1510,28 @@ export default function App() {
     setActiveModal('minigame');
   };
 
+  const handleLaunchMiniGameFromPortal = (miniGameId: MiniGameId) => {
+    const cur = progressRef.current;
+    const check = canPlayLandmarkMiniGame(cur, miniGameId);
+    if (!check.ok) {
+      audioEngine.playAlert();
+      showToast(check.reason ?? 'Cannot start mini-game right now.');
+      return;
+    }
+    const meta = getMiniGameMeta(miniGameId);
+    const lm = getLandmarkById(meta.landmarkId);
+    audioEngine.playClick();
+    setActiveInteraction(null);
+    setActiveMiniGame({
+      miniGameId,
+      landmark: lm,
+      mode: 'arcade',
+      title: meta.title,
+      seed: cur.day * 53 + cur.dailyCaps.minigamesPlayed * 17 + Math.floor(cur.hour * 10),
+    });
+    setActiveModal('minigame');
+  };
+
   const handleCompleteMiniGame = (
     session: ActiveMiniGameSession,
     result: MiniGameResult
@@ -1482,7 +1540,12 @@ export default function App() {
     const next =
       session.mode === 'quest'
         ? completeCurrentQuestStep(cur, session.landmark.id, undefined, result)
-        : applyLandmarkMiniGameResult(cur, session.landmark.id, result);
+        : applyLandmarkMiniGameResult(
+            cur,
+            session.landmark.id,
+            result,
+            session.mode === 'arcade'
+          );
 
     audioEngine.playCashChime();
     spawnCelebrationBurst(
@@ -1768,11 +1831,12 @@ export default function App() {
         />
       )}
 
-      {/* Student Survival Portal Dashboard (Read-only Bills & Daily Fair-Play Rules) */}
+      {/* Student Survival Portal Dashboard (Read-only Bills, Daily Rules & 10 Mini-Games) */}
       {screen === 'playing' && activeModal === 'dashboard' && (
         <StudentDashboard
           progress={progress}
           onSaveGame={handleSaveManual}
+          onLaunchMiniGame={handleLaunchMiniGameFromPortal}
           onClose={() => setActiveModal('none')}
         />
       )}

@@ -14,11 +14,19 @@ import {
   TUSOK_MENU,
 } from '../game/minigames';
 import { audioEngine } from '../game/audio';
+import {
+  BaristaBrewMiniGame,
+  BaywalkPhotoMiniGame,
+  BpoTypingMiniGame,
+  CampusHoopsMiniGame,
+  GrabMotorDashMiniGame,
+  PisonetDebugMiniGame,
+} from './ExtraMiniGames';
 
 export interface ActiveMiniGameSession {
   miniGameId: MiniGameId;
   landmark: Landmark;
-  mode: 'quest' | 'landmark';
+  mode: 'quest' | 'landmark' | 'arcade';
   title: string;
   seed: number;
 }
@@ -148,6 +156,24 @@ export const StoryMiniGameModal: React.FC<StoryMiniGameModalProps> = ({
             )}
             {session.miniGameId === 'jeepney_sukli' && (
               <JeepneySukliMiniGame seed={session.seed} onFinish={handleFinish} />
+            )}
+            {session.miniGameId === 'grab_motor_dash' && (
+              <GrabMotorDashMiniGame seed={session.seed} onFinish={handleFinish} />
+            )}
+            {session.miniGameId === 'barista_brew' && (
+              <BaristaBrewMiniGame seed={session.seed} onFinish={handleFinish} />
+            )}
+            {session.miniGameId === 'bpo_typing' && (
+              <BpoTypingMiniGame seed={session.seed} onFinish={handleFinish} />
+            )}
+            {session.miniGameId === 'campus_hoops' && (
+              <CampusHoopsMiniGame onFinish={handleFinish} />
+            )}
+            {session.miniGameId === 'pisonet_debug' && (
+              <PisonetDebugMiniGame seed={session.seed} onFinish={handleFinish} />
+            )}
+            {session.miniGameId === 'baywalk_photo' && (
+              <BaywalkPhotoMiniGame onFinish={handleFinish} />
             )}
           </>
         )}

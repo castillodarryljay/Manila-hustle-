@@ -57,69 +57,77 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
       <div className="relative z-10 flex-1 flex items-center px-3 sm:px-10 lg:px-14 py-4">
         <div className="max-w-lg w-full pointer-events-auto">
-          {/* Bespoke inline SVG 8-bit Manila Jeepney Signboard Emblem Lockup */}
+          {/* Bespoke inline SVG Brick-Studded Manila Hustle Emblem Lockup */}
           <div className="mb-4 sm:mb-6">
             <svg
-              viewBox="0 0 420 132"
-              className="w-full max-w-[400px] h-auto drop-shadow-[0_6px_0_rgba(0,0,0,0.85)]"
+              viewBox="0 0 440 138"
+              className="w-full max-w-[420px] h-auto drop-shadow-[0_8px_0_rgba(0,0,0,0.85)]"
               role="img"
-              aria-label="Manila 3D: Iskolar Run"
+              aria-label="Manila Hustle"
             >
-              {/* Outer retro jeepney brass signboard plaque */}
-              <rect x="4" y="8" width="412" height="116" fill="#181d26" stroke="#f59e0b" strokeWidth="4" />
-              <rect x="10" y="14" width="400" height="104" fill="none" stroke="#dc2626" strokeWidth="2" />
-              {/* Philippine sun-ray corner studs */}
-              <rect x="14" y="18" width="8" height="8" fill="#facc15" />
-              <rect x="398" y="18" width="8" height="8" fill="#facc15" />
-              <rect x="14" y="106" width="8" height="8" fill="#facc15" />
-              <rect x="398" y="106" width="8" height="8" fill="#facc15" />
-              {/* Pixel jeepney silhouette roof trim */}
-              <rect x="142" y="2" width="136" height="10" fill="#1d4ed8" stroke="#f59e0b" strokeWidth="2" />
-              <rect x="156" y="4" width="18" height="6" fill="#facc15" />
-              <rect x="182" y="4" width="56" height="6" fill="#f8fafc" />
-              <rect x="246" y="4" width="18" height="6" fill="#dc2626" />
+              {/* Top molded LEGO brick studs */}
+              <rect x="28" y="2" width="26" height="10" rx="2" fill="#dc2626" stroke="#991b1b" strokeWidth="2" />
+              <rect x="76" y="2" width="26" height="10" rx="2" fill="#dc2626" stroke="#991b1b" strokeWidth="2" />
+              <rect x="124" y="2" width="26" height="10" rx="2" fill="#facc15" stroke="#b45309" strokeWidth="2" />
+              <rect x="172" y="2" width="26" height="10" rx="2" fill="#facc15" stroke="#b45309" strokeWidth="2" />
+              <rect x="220" y="2" width="26" height="10" rx="2" fill="#facc15" stroke="#b45309" strokeWidth="2" />
+              <rect x="268" y="2" width="26" height="10" rx="2" fill="#facc15" stroke="#b45309" strokeWidth="2" />
+              <rect x="316" y="2" width="26" height="10" rx="2" fill="#2563eb" stroke="#1e3a8a" strokeWidth="2" />
+              <rect x="364" y="2" width="26" height="10" rx="2" fill="#2563eb" stroke="#1e3a8a" strokeWidth="2" />
 
-              {/* Main HD-pixel 3D title */}
+              {/* Glossy ABS plastic brick nameplate */}
+              <rect x="6" y="10" width="428" height="118" rx="6" fill="#d91e18" stroke="#facc15" strokeWidth="4" />
+              <rect x="14" y="18" width="412" height="102" rx="3" fill="#141923" stroke="#f59e0b" strokeWidth="2.5" />
+              {/* Top plastic specular highlight */}
+              <rect x="16" y="20" width="408" height="6" fill="rgba(255,255,255,0.12)" />
+
+              {/* Corner circular brick studs */}
+              <circle cx="28" cy="34" r="6" fill="#facc15" stroke="#92400e" strokeWidth="2" />
+              <circle cx="412" cy="34" r="6" fill="#facc15" stroke="#92400e" strokeWidth="2" />
+              <circle cx="28" cy="106" r="6" fill="#facc15" stroke="#92400e" strokeWidth="2" />
+              <circle cx="412" cy="106" r="6" fill="#facc15" stroke="#92400e" strokeWidth="2" />
+
+              {/* Main Title: strictly MANILA HUSTLE */}
               <text
-                x="210"
-                y="68"
+                x="220"
+                y="74"
                 textAnchor="middle"
                 fill="#fef08a"
-                stroke="#0b0e12"
-                strokeWidth="6"
+                stroke="#090d14"
+                strokeWidth="7"
                 paintOrder="stroke fill"
                 style={{
                   fontFamily: "'Silkscreen', monospace",
-                  fontSize: '40px',
+                  fontSize: '36px',
                   fontWeight: 700,
-                  letterSpacing: '2px',
+                  letterSpacing: '1.5px',
                 }}
               >
-                MANILA 3D
+                MANILA HUSTLE
               </text>
 
-              {/* Signboard destination strip */}
-              <rect x="26" y="82" width="368" height="24" fill="#1d4ed8" />
-              <rect x="26" y="82" width="368" height="3" fill="#60a5fa" />
+              {/* Signboard route strip */}
+              <rect x="44" y="88" width="352" height="22" rx="2" fill="#1d4ed8" />
+              <rect x="44" y="88" width="352" height="3" fill="#60a5fa" />
               <text
-                x="210"
-                y="99"
+                x="220"
+                y="103"
                 textAnchor="middle"
                 fill="#ffffff"
                 style={{
                   fontFamily: "'Silkscreen', monospace",
-                  fontSize: '13px',
+                  fontSize: '11px',
                   fontWeight: 700,
-                  letterSpacing: '1.8px',
+                  letterSpacing: '1.6px',
                 }}
               >
-                ISKOLAR RUN · HD-PIXEL NCR
+                ESPAÑA · QUIAPO · MAKATI · BGC
               </text>
             </svg>
           </div>
 
           <p className="text-sm sm:text-base text-slate-200 leading-relaxed mb-7 max-w-md text-stroke-dark">
-            Drift Sarao jeepneys across a 3D HD-pixel Metro Manila, walk inside all 14 true-scale landmarks, survive typhoons and 2 AM enrollment queues, and march from Grade 12 to college graduation.
+            Ride Grab delivery motorbikes and Sarao jeepneys across brick-built Metro Manila, explore all 14 landmarks inside and out, master 10+ mini-games, and hustle from Senior High to graduation.
           </p>
 
           {/* Menu actions (<= 3 primary choices) */}
@@ -158,7 +166,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       {/* Single flat borderless control-hint line in bottom safe margin */}
       <div className="relative z-10 px-3 sm:px-10 pb-2 pt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] sm:text-xs text-slate-300/90 font-mono-num shrink-0">
         <span className="hidden sm:inline">
-          WASD Move/Drive · Drag/Swipe 360° Look · C Camera (3D/POV/Iso) · Space Jump/Drift · E Interact · H Horn · M Map · R Radio · Tab Portal
+          WASD Move/Drive · Drag/Swipe 360° Look · C Camera · Space Jump/Drift · E Interact · H Horn · M Map · R Radio · Tab Portal
         </span>
         <span className="sm:hidden">
           D-Pad Move · Swipe 360° Look · Tap Map &amp; ACT

@@ -26,12 +26,12 @@ interface SettingsModalProps {
 
 const QUALITY_OPTIONS: { id: GraphicsQuality; label: string; desc: string }[] = [
   { id: 'low', label: 'Low', desc: 'Max FPS & battery saver' },
-  { id: 'medium', label: 'Medium', desc: 'Balanced 3D clarity' },
-  { id: 'high', label: 'High', desc: 'HD-Pixel & crisp shadows' },
+  { id: 'medium', label: 'Medium', desc: 'Balanced brick clarity' },
+  { id: 'high', label: 'High', desc: 'Glossy ABS & crisp shadows' },
 ];
 
 const CAMERA_OPTIONS: { id: CameraMode; label: string }[] = [
-  { id: 'chase', label: '3D Chase' },
+  { id: 'chase', label: 'Chase Cam' },
   { id: 'pov', label: 'First-Person POV' },
   { id: 'isometric', label: 'Isometric' },
 ];

@@ -11,6 +11,7 @@ import {
   StudentProgressState,
   TrafficCongestionMap,
   TransitRoute,
+  VehicleKind,
   WeatherType,
 } from './types';
 import {
@@ -59,13 +60,13 @@ export const SAVE_STORAGE_KEY = 'manila_3d_save_v2';
 export const SAVE_BACKUP_KEY = 'manila_3d_save_backup_v2';
 export const SAVE_SCHEMA_VERSION = 3;
 
-// Clear, cheat-proof daily caps & rules
+// Clear, balanced daily caps for longer, rewarding Manila sessions
 export const DAILY_LIMITS = {
-  classes: 2,
-  hustles: 2,
+  classes: 3,
+  hustles: 4,
   meals: 3,
   dates: 1,
-  minigames: 2,
+  minigames: 5,
 } as const;
 
 export const SCHOOL_HOURS = {
@@ -454,7 +455,12 @@ export function canPlayLandmarkMiniGame(
     };
   }
   const meta = getMiniGameMeta(miniGameId);
-  const restoresEnergy = miniGameId === 'pack_bag' || miniGameId === 'tusok_grill';
+  const restoresEnergy =
+    miniGameId === 'pack_bag' ||
+    miniGameId === 'tusok_grill' ||
+    miniGameId === 'barista_brew' ||
+    miniGameId === 'campus_hoops' ||
+    miniGameId === 'baywalk_photo';
   const minEnergyNeeded = restoresEnergy ? 8 : meta.energyCost + 4;
   if (state.energy < minEnergyNeeded) {
     return {
@@ -1054,6 +1060,15 @@ export function startSideHustle(
   const dropoffEnergy = job.energyCost - pickupEnergy;
   const dest = getLandmarkById(job.dropoffLandmarkId);
 
+  const vehicleHint =
+    job.recommendedVehicle === 'motorbike'
+      ? ` · Ride Grab Motorbike for +₱${job.vehicleBonusPhp ?? 100} bonus!`
+      : job.recommendedVehicle === 'tricycle'
+      ? ` · Drive TODA Tricycle for +₱${job.vehicleBonusPhp ?? 90} bonus!`
+      : job.recommendedVehicle === 'jeepney'
+      ? ` · Drive Sarao Jeepney for +₱${job.vehicleBonusPhp ?? 110} bonus!`
+      : '';
+
   return {
     ...state,
     energy: clamp(state.energy - pickupEnergy, 1, 100),
@@ -1065,18 +1080,21 @@ export function startSideHustle(
       dropoffLandmarkId: job.dropoffLandmarkId,
       payPhp: totalPay,
       bonusApplied: isCourseBonus,
+      recommendedVehicle: job.recommendedVehicle,
+      vehicleBonusPhp: job.vehicleBonusPhp,
       remainingEnergyCost: dropoffEnergy,
       hoursCost: job.hoursCost,
       academicDelta: job.academicDelta,
       socialDelta: job.socialDelta,
     },
-    lastToast: `Accepted ${job.title}! Follow the CYAN beacon to ${dest.shortName} (+₱${totalPay}).`,
+    lastToast: `Accepted ${job.title}! Follow the CYAN beacon to ${dest.shortName} (+₱${totalPay})${vehicleHint}`,
   };
 }
 
 export function completeActiveSideHustle(
   state: StudentProgressState,
-  currentLandmarkId: string
+  currentLandmarkId: string,
+  activeVehicleKind?: VehicleKind | null
 ): StudentProgressState {
   if (state.outcome !== 'none' || !state.activeHustle) return state;
   const hustle = state.activeHustle;
@@ -1086,9 +1104,26 @@ export function completeActiveSideHustle(
   const sDelta =
     hustle.socialDelta > 0 ? Math.round(hustle.socialDelta * socialMult) : hustle.socialDelta;
 
+  const vehicleMatched = Boolean(
+    hustle.recommendedVehicle &&
+      activeVehicleKind &&
+      hustle.recommendedVehicle === activeVehicleKind
+  );
+  const vehicleBonus = vehicleMatched ? (hustle.vehicleBonusPhp ?? 100) : 0;
+  const finalPay = hustle.payPhp + vehicleBonus;
+  const bonusTags: string[] = [];
+  if (hustle.bonusApplied) bonusTags.push('Course Bonus');
+  if (vehicleMatched) {
+    bonusTags.push(
+      hustle.recommendedVehicle === 'motorbike'
+        ? `Grab Moto +₱${vehicleBonus}`
+        : `Vehicle +₱${vehicleBonus}`
+    );
+  }
+
   let next: StudentProgressState = {
     ...state,
-    cash: state.cash + hustle.payPhp,
+    cash: state.cash + finalPay,
     energy: clamp(state.energy - hustle.remainingEnergyCost, 0, 100),
     academics: clamp(state.academics + hustle.academicDelta, 0, 100),
     social: clamp(state.social + sDelta, 0, 100),
@@ -1099,7 +1134,9 @@ export function completeActiveSideHustle(
       ...state.dailyCaps,
       hustlesCompleted: state.dailyCaps.hustlesCompleted + 1,
     },
-    lastToast: `Delivered ${hustle.cargoLabel}! Earned +₱${hustle.payPhp}${hustle.bonusApplied ? ' (Course Bonus!)' : ''}`,
+    lastToast: `Delivered ${hustle.cargoLabel}! Earned +₱${finalPay}${
+      bonusTags.length > 0 ? ` (${bonusTags.join(' · ')})` : ''
+    }`,
   };
 
   next = advanceGameTime(next, hustle.hoursCost);
@@ -1107,17 +1144,20 @@ export function completeActiveSideHustle(
 }
 
 // ==========================================
-// REPLAYABLE LANDMARK STORY MINI-GAME EXECUTOR
+// REPLAYABLE LANDMARK & ARCADE MINI-GAME EXECUTOR (ALL 10 MINI-GAMES)
 // ==========================================
 
 export function applyLandmarkMiniGameResult(
   state: StudentProgressState,
   currentLandmarkId: string,
-  result: MiniGameResult
+  result: MiniGameResult,
+  allowAnyLandmark = false
 ): StudentProgressState {
   if (state.outcome !== 'none') return state;
-  const expectedId = getLandmarkMiniGameId(currentLandmarkId);
-  if (!expectedId || expectedId !== result.miniGameId) return state;
+  if (!allowAnyLandmark) {
+    const expectedId = getLandmarkMiniGameId(currentLandmarkId);
+    if (!expectedId || expectedId !== result.miniGameId) return state;
+  }
 
   const check = canPlayLandmarkMiniGame(state, result.miniGameId);
   if (!check.ok) {
@@ -1148,6 +1188,27 @@ export function applyLandmarkMiniGameResult(
     energyDelta = -meta.energyCost;
     cashDelta = [80, 130, 190][rankTier];
     socialDelta = Math.round([4, 6, 9][rankTier] * socialMult);
+  } else if (result.miniGameId === 'grab_motor_dash') {
+    energyDelta = -meta.energyCost;
+    cashDelta = [120, 185, 260][rankTier];
+    socialDelta = Math.round([4, 6, 8][rankTier] * socialMult);
+  } else if (result.miniGameId === 'barista_brew') {
+    energyDelta = [10, 14, 18][rankTier];
+    cashDelta = [110, 165, 230][rankTier];
+  } else if (result.miniGameId === 'bpo_typing') {
+    energyDelta = -meta.energyCost;
+    cashDelta = [140, 205, 280][rankTier];
+    acadDelta = [3, 4, 6][rankTier];
+  } else if (result.miniGameId === 'campus_hoops') {
+    energyDelta = [8, 14, 20][rankTier];
+    socialDelta = Math.round([6, 9, 12][rankTier] * socialMult);
+  } else if (result.miniGameId === 'pisonet_debug') {
+    energyDelta = -meta.energyCost;
+    acadDelta = [5, 8, 11][rankTier];
+    cashDelta = [60, 105, 150][rankTier];
+  } else if (result.miniGameId === 'baywalk_photo') {
+    energyDelta = [12, 18, 24][rankTier];
+    cashDelta = [80, 130, 180][rankTier];
   }
 
   const rewardParts: string[] = [];
@@ -1318,6 +1379,28 @@ export function completeCurrentQuestStep(
       next.cash += cBonus;
       next.social = clamp(next.social + sBonus, 0, 100);
       miniGameBonusLabel = ` [${miniGameResult.rank.toUpperCase()} +₱${cBonus} Tips, +${sBonus} Soc]`;
+    } else if (
+      miniGameResult.miniGameId === 'grab_motor_dash' ||
+      miniGameResult.miniGameId === 'barista_brew' ||
+      miniGameResult.miniGameId === 'bpo_typing'
+    ) {
+      const cBonus = isGold ? 130 : 65;
+      const sBonus = isGold ? 5 : 3;
+      next.cash += cBonus;
+      next.social = clamp(next.social + sBonus, 0, 100);
+      miniGameBonusLabel = ` [${miniGameResult.rank.toUpperCase()} +₱${cBonus} Bonus, +${sBonus} Soc]`;
+    } else if (miniGameResult.miniGameId === 'pisonet_debug') {
+      const aBonus = isGold ? 6 : 3;
+      const cBonus = isGold ? 80 : 40;
+      next.academics = clamp(next.academics + aBonus, 0, 100);
+      next.cash += cBonus;
+      miniGameBonusLabel = ` [${miniGameResult.rank.toUpperCase()} +${aBonus} Acad, +₱${cBonus}]`;
+    } else {
+      const eBonus = isGold ? 10 : 5;
+      const sBonus = isGold ? 6 : 3;
+      next.energy = clamp(next.energy + eBonus, 0, 100);
+      next.social = clamp(next.social + sBonus, 0, 100);
+      miniGameBonusLabel = ` [${miniGameResult.rank.toUpperCase()} +${eBonus} ENG, +${sBonus} Soc]`;
     }
   }
 

@@ -38,7 +38,7 @@ import {
   serializeVerifiedSave,
   sleepAtDorm,
 } from './simulation';
-import { DAILY_STORIES, getDailyStoryForDay } from './storyData';
+import { DAILY_STORIES, getDailyStoryForDay, STORY_QUESTS } from './storyData';
 import { DEFAULT_SETTINGS, sanitizeSettings } from './settings';
 import { hasNewerBuildId } from './updateCheck';
 
@@ -377,16 +377,18 @@ describe('30-Day Unique Daily Stories & Non-Blocked Story Sleep Quest', () => {
     assert.ok(day2.lastToast.includes(getDailyStoryForDay(2).headline));
   });
 
-  it('allows story sleep quest q07_sleep_day1 to complete cleanly even in the afternoon with high energy', () => {
+  it('allows story sleep quest q09_sleep_day1 to complete cleanly even in the afternoon with high energy', () => {
+    const sleepIdx = STORY_QUESTS.findIndex((q) => q.actionType === 'sleep');
+    assert.ok(sleepIdx >= 0, 'Expected a sleep story quest in STORY_QUESTS');
     const prog = {
       ...createInitialProgress(DEFAULT_CUSTOMIZATION),
-      storyIndex: 6, // q07_sleep_day1
+      storyIndex: sleepIdx,
       hour: 14.5,
       energy: 82,
     };
     const next = completeCurrentQuestStep(prog, 'sampaloc_dorm');
     assert.equal(next.day, 2);
-    assert.equal(next.storyIndex, 7);
+    assert.equal(next.storyIndex, sleepIdx + 1);
     assert.ok(Math.abs(next.hour - 6.5) < 0.01);
   });
 });

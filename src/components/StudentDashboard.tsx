@@ -8,26 +8,30 @@ import {
 } from '../game/storyData';
 import {
   academicsToGwa,
+  canPlayLandmarkMiniGame,
   DAILY_LIMITS,
   evaluateGraduationEligibility,
 } from '../game/simulation';
 import { getLandmarkById } from '../game/manilaMap';
+import { ALL_MINI_GAME_IDS, getMiniGameMeta } from '../game/minigames';
 import { getCourseWeekdayTimetable, getPhCalendarInfo } from '../game/phCalendar';
 import { formatManilaTime } from '../game/simulation';
-import { StudentProgressState } from '../game/types';
+import { MiniGameId, StudentProgressState } from '../game/types';
 
 interface StudentDashboardProps {
   progress: StudentProgressState;
   onSaveGame: () => void;
+  onLaunchMiniGame: (miniGameId: MiniGameId) => void;
   onClose: () => void;
 }
 
 export const StudentDashboard: React.FC<StudentDashboardProps> = ({
   progress,
   onSaveGame,
+  onLaunchMiniGame,
   onClose,
 }) => {
-  const [activeTab, setActiveTab] = useState<'overview' | 'schedule' | 'jobs' | 'romance'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'schedule' | 'jobs' | 'minigames' | 'romance'>('overview');
 
   const course = getCourseMeta(progress.profile.course);
   const bg = getBackgroundMeta(progress.profile.background);
@@ -47,7 +51,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
         className="pixel-panel w-full max-w-4xl max-h-[92dvh] overflow-y-auto overflow-x-hidden pixel-scroll p-3.5 sm:p-6 flex flex-col gap-4"
       >
         {/* Top bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-700 pb-3">
+        <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 border-b border-slate-700 pb-3">
           <div>
             <h2 id="portal-title" className="font-pixel text-base sm:text-lg text-sky-300">
               Student Survival Portal · {progress.profile.name}
@@ -76,7 +80,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
         </div>
 
         {/* Interactive segmented tab selector */}
-        <div className="flex items-center gap-1.5 border-b border-slate-800 pb-3 overflow-x-auto">
+        <div className="shrink-0 flex items-center gap-1.5 border-b border-slate-800 pb-3 overflow-x-auto">
           <button
             type="button"
             onClick={() => setActiveTab('overview')}
@@ -109,6 +113,17 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
             }`}
           >
             Side Hustles ({PART_TIME_JOBS.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('minigames')}
+            className={`px-3.5 py-2 font-pixel text-xs cursor-pointer border-2 whitespace-nowrap ${
+              activeTab === 'minigames'
+                ? 'bg-fuchsia-900/70 border-fuchsia-400 text-white'
+                : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-white'
+            }`}
+          >
+            Mini-Games ({ALL_MINI_GAME_IDS.length})
           </button>
           <button
             type="button"
@@ -464,6 +479,20 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                   </div>
                   <div className="text-[11px] font-mono-num text-slate-400 border-t border-slate-800 pt-2">
                     Cost: -{job.energyCost} Energy · {job.hoursCost} hrs · Max {DAILY_LIMITS.hustles}/day
+                    {job.recommendedVehicle && (
+                      <span className="text-amber-300">
+                        {' '}
+                        ·{' '}
+                        {job.recommendedVehicle === 'motorbike'
+                          ? 'Grab Moto'
+                          : job.recommendedVehicle === 'tricycle'
+                          ? 'TODA Trike'
+                          : job.recommendedVehicle === 'jeepney'
+                          ? 'Sarao Jeep'
+                          : 'Taxi'}{' '}
+                        +₱{job.vehicleBonusPhp ?? 100}
+                      </span>
+                    )}
                     {hasBonus && (
                       <span className="text-emerald-400"> · +₱{job.bonusPhp} {course.shortCode} Bonus</span>
                     )}
@@ -471,6 +500,57 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {activeTab === 'minigames' && (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-950/85 border border-slate-700 px-3.5 py-2 text-xs font-mono-num">
+              <span className="text-fuchsia-300 font-bold">
+                10 Playable Manila Mini-Games
+              </span>
+              <span className="text-slate-300">
+                Played Today: {progress.dailyCaps.minigamesPlayed}/{DAILY_LIMITS.minigames}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {ALL_MINI_GAME_IDS.map((mgId, index) => {
+                const meta = getMiniGameMeta(mgId);
+                const check = canPlayLandmarkMiniGame(progress, mgId);
+                return (
+                  <div
+                    key={mgId}
+                    className="bg-slate-900/90 border-2 border-slate-700 p-3.5 flex flex-col justify-between gap-2.5"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-pixel text-[10px] text-fuchsia-300">
+                          #{index + 1} · {meta.storyTag}
+                        </span>
+                        <span className="font-mono-num text-[10px] text-slate-400 shrink-0">
+                          {meta.hoursCost} hrs
+                        </span>
+                      </div>
+                      <h3 className="font-semibold text-sm text-white mt-0.5">{meta.title}</h3>
+                      <p className="text-xs text-slate-300 mt-1 leading-relaxed">{meta.subtitle}</p>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 border-t border-slate-800 pt-2">
+                      <span className="text-[11px] font-mono-num text-emerald-300 truncate">
+                        {check.ok ? meta.rewardPreview : check.reason}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={!check.ok}
+                        onClick={() => onLaunchMiniGame(mgId)}
+                        className="pixel-btn bg-fuchsia-600 hover:bg-fuchsia-500 disabled:opacity-45 disabled:cursor-not-allowed text-white border-fuchsia-300 font-pixel text-[10px] px-3 py-1.5 cursor-pointer shrink-0"
+                      >
+                        Play
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         )}
 

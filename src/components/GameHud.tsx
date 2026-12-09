@@ -216,7 +216,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             <button
               type="button"
               tabIndex={-1}
-              aria-label="Toggle 3D Camera Mode"
+              aria-label="Toggle Camera Mode"
               onClick={(e) => {
                 e.currentTarget.blur();
                 onToggleCamera();
@@ -224,7 +224,7 @@ export const GameHud: React.FC<GameHudProps> = ({
               className="hidden sm:inline-flex pixel-btn bg-slate-900/95 hover:bg-slate-800 text-emerald-300 border-slate-500 px-2.5 py-1.5 text-[11px] font-pixel cursor-pointer whitespace-nowrap"
             >
               {hud.cameraMode === 'chase'
-                ? '3D Cam [C]'
+                ? 'Chase Cam [C]'
                 : hud.cameraMode === 'pov'
                 ? 'POV Cam [C]'
                 : 'Iso Cam [C]'}
@@ -325,7 +325,7 @@ export const GameHud: React.FC<GameHudProps> = ({
               <button
                 type="button"
                 tabIndex={-1}
-                aria-label="Toggle 3D Camera Mode"
+                aria-label="Toggle Camera Mode"
                 onClick={(e) => {
                   e.currentTarget.blur();
                   onToggleCamera();
@@ -333,7 +333,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                 className="sm:hidden text-[9px] font-pixel text-emerald-300 cursor-pointer"
               >
                 {hud.cameraMode === 'chase'
-                  ? 'CAM:3D'
+                  ? 'CAM:CHASE'
                   : hud.cameraMode === 'pov'
                   ? 'CAM:POV'
                   : 'CAM:ISO'}

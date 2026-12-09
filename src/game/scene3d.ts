@@ -44,11 +44,21 @@ import {
   VehicleEntity,
 } from './types';
 import { applyCameraSwipeDelta, WorldSimulation } from './worldEngine';
+import {
+  addLegoStuds,
+  buildLegoMinifigureRig,
+  buildLegoVehicleRig,
+  createLegoPlasticMat,
+  createLegoTransMat,
+  LegoMinifigRig,
+} from './legoMaterials';
+import { LegoPhysicsProp } from './legoPhysics';
 
 export { WORLD_SCALE };
 const WORLD_W_M = WORLD_WIDTH * WORLD_SCALE; // 336m
 const WORLD_H_M = WORLD_HEIGHT * WORLD_SCALE; // 264m
 const MAX_PARTICLES = 200;
+const MAX_BRICK_DEBRIS = 96;
 
 interface VehicleRig {
   root: THREE.Group;
@@ -62,30 +72,13 @@ interface VehicleRig {
 interface StudentRig {
   root: THREE.Group;
   bodyGroup: THREE.Group;
-  leftLeg: THREE.Mesh;
-  rightLeg: THREE.Mesh;
-  leftArm: THREE.Mesh;
-  rightArm: THREE.Mesh;
-  torsoMat: THREE.MeshStandardMaterial;
-  pantsMat: THREE.MeshStandardMaterial;
-  bagMat: THREE.MeshStandardMaterial;
-  skinMat: THREE.MeshStandardMaterial;
-  hairMat: THREE.MeshStandardMaterial;
-  hairTop: THREE.Mesh;
-  hairBack: THREE.Mesh;
-  hairSpikes: THREE.Group;
-  glassesGroup: THREE.Group;
-  capGroup: THREE.Group;
-  headbandMesh: THREE.Mesh;
+  lego: LegoMinifigRig;
   contactShadow: THREE.Mesh;
 }
 
 interface NpcRig {
   root: THREE.Group;
-  leftLeg: THREE.Mesh;
-  rightLeg: THREE.Mesh;
-  leftArm: THREE.Mesh;
-  rightArm: THREE.Mesh;
+  lego: LegoMinifigRig;
 }
 
 function detectSoftwareGl(): boolean {
@@ -147,6 +140,8 @@ export class Manila3DScene {
   private midnightNpcRig: NpcRig | null = null;
   private midnightUnderglow: THREE.Mesh | null = null;
   private midnightGlowLight: THREE.PointLight | null = null;
+  private readonly physicsPropMeshes = new Map<string, THREE.Object3D>();
+  private readonly brickDebrisMesh: THREE.InstancedMesh;
   private readonly particleMesh: THREE.InstancedMesh;
   private readonly dummy = new THREE.Object3D();
   private readonly tmpColor = new THREE.Color();
@@ -316,6 +311,21 @@ export class Manila3DScene {
     this.particleMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.particleMesh.frustumCulled = false;
     this.scene.add(this.particleMesh);
+
+    // Instanced 3D Tumbling LEGO 1x1 Brick Burst Debris Pool!
+    const dGeo = new THREE.BoxGeometry(0.18, 0.16, 0.18);
+    const dMat = createLegoPlasticMat('#ffffff', { roughness: 0.2, clearcoat: 0.65 });
+    this.brickDebrisMesh = new THREE.InstancedMesh(dGeo, dMat, MAX_BRICK_DEBRIS);
+    this.brickDebrisMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.brickDebrisMesh.frustumCulled = false;
+    this.dummy.position.set(0, -60, 0);
+    this.dummy.scale.set(0.001, 0.001, 0.001);
+    this.dummy.updateMatrix();
+    for (let i = 0; i < MAX_BRICK_DEBRIS; i++) {
+      this.brickDebrisMesh.setMatrixAt(i, this.dummy.matrix);
+    }
+    this.brickDebrisMesh.instanceMatrix.needsUpdate = true;
+    this.scene.add(this.brickDebrisMesh);
   }
 
   public applySceneSettings(next: GameSettings): void {
@@ -382,16 +392,20 @@ export class Manila3DScene {
   }
 
   private buildOceanAndRiver(): THREE.Mesh {
-    // Extended Manila Bay Ocean plane stretching far into matching horizon fog (natural coastal perimeter!)
+    // Extended LEGO Translucent Blue Water Stud Baseplate for Manila Bay & Pasig River!
     const waterTex = this.textures.waterMap.clone();
     waterTex.needsUpdate = true;
     waterTex.repeat.set(135, 135);
+    const waterBump = this.textures.waterBump.clone();
+    waterBump.needsUpdate = true;
+    waterBump.repeat.set(135, 135);
     const waterGeo = new THREE.PlaneGeometry(1100, 1100);
-    const waterMat = new THREE.MeshStandardMaterial({
+    const waterMat = createLegoPlasticMat('#0ea5e9', {
       map: waterTex,
-      color: '#0e7490',
-      roughness: 0.28,
-      metalness: 0.18,
+      bumpMap: waterBump,
+      bumpScale: 0.06,
+      roughness: 0.14,
+      clearcoat: 0.88,
     });
     const water = new THREE.Mesh(waterGeo, waterMat);
     water.rotation.x = -Math.PI / 2;
@@ -486,55 +500,59 @@ export class Manila3DScene {
     const curbTileGeo = new THREE.BoxGeometry(TILE_M + 0.02, 0.46, TILE_M + 0.02);
     const bridgeGeo = new THREE.BoxGeometry(TILE_M + 0.04, 0.52, TILE_M + 0.04);
 
-    // Asphalt Roads
-    const roadMat = new THREE.MeshStandardMaterial({
+    // Smooth Glossy LEGO Dark Bluish Gray Road Baseplate Tiles
+    const roadMat = createLegoPlasticMat('#ffffff', {
       map: this.textures.asphaltMap,
       bumpMap: this.textures.asphaltBump,
       bumpScale: 0.04,
-      roughness: 0.88,
-      metalness: 0.04,
+      roughness: 0.24,
+      clearcoat: 0.55,
     });
     addInstancedTiles(roadTiles, flatTileGeo, roadMat, -0.18);
 
-    // EDSA Highway (slightly darker rich asphalt)
-    const highwayMat = new THREE.MeshStandardMaterial({
+    // EDSA Highway LEGO Road Plates
+    const highwayMat = createLegoPlasticMat('#cbd5e1', {
       map: this.textures.asphaltMap,
       bumpMap: this.textures.asphaltBump,
       bumpScale: 0.04,
-      color: '#94a3b8',
-      roughness: 0.85,
-      metalness: 0.06,
+      roughness: 0.22,
+      clearcoat: 0.6,
     });
     addInstancedTiles(highwayTiles, flatTileGeo, highwayMat, -0.17);
 
-    // Pasig River Bridges (elevated slightly with concrete rails)
-    const bridgeMat = new THREE.MeshStandardMaterial({
+    // Pasig River Bridges (Studded Light Bluish Gray LEGO Plates)
+    const bridgeMat = createLegoPlasticMat('#e2e8f0', {
       map: this.textures.sidewalkMap,
-      color: '#cbd5e1',
-      roughness: 0.8,
+      bumpMap: this.textures.sidewalkBump,
+      bumpScale: 0.05,
+      roughness: 0.24,
     });
     addInstancedTiles(bridgeTiles, bridgeGeo, bridgeMat, -0.1);
 
-    // Concrete Sidewalks (slightly raised curbs!)
-    const sidewalkMat = new THREE.MeshStandardMaterial({
+    // Sidewalks (Studded Light Bluish Gray LEGO Baseplates!)
+    const sidewalkMat = createLegoPlasticMat('#ffffff', {
       map: this.textures.sidewalkMap,
-      roughness: 0.86,
-      metalness: 0.02,
+      bumpMap: this.textures.sidewalkBump,
+      bumpScale: 0.06,
+      roughness: 0.26,
     });
     addInstancedTiles(sidewalkTiles, curbTileGeo, sidewalkMat, -0.14);
 
-    // Baywalk Sand / Seawall Promenade
-    const sandMat = new THREE.MeshStandardMaterial({
+    // Baywalk Sand / Seawall Promenade (Tan LEGO Studded Baseplates)
+    const sandMat = createLegoPlasticMat('#f5deb3', {
       map: this.textures.sidewalkMap,
-      color: '#e6d5b8',
-      roughness: 0.9,
+      bumpMap: this.textures.sidewalkBump,
+      bumpScale: 0.05,
+      roughness: 0.26,
     });
     addInstancedTiles(sandTiles, curbTileGeo, sandMat, -0.13);
 
-    // Parks & Campus Grass
-    const grassMat = new THREE.MeshStandardMaterial({
+    // Parks & Campus Grass (Classic Bright Green LEGO Studded Baseplates!)
+    const grassMat = createLegoPlasticMat('#ffffff', {
       map: this.textures.grassMap,
-      roughness: 0.92,
+      bumpMap: this.textures.grassBump,
+      bumpScale: 0.07,
+      roughness: 0.25,
     });
     addInstancedTiles(grassTiles, curbTileGeo, grassMat, -0.13);
 
@@ -657,24 +675,25 @@ export class Manila3DScene {
       [96, 78, 10, 6, 30.0, true, '#e0f2fe'],
     ];
 
-    const concreteMat = new THREE.MeshStandardMaterial({
+    const concreteMat = createLegoPlasticMat('#ffffff', {
       map: this.textures.buildingFacadeMap,
       bumpMap: this.textures.buildingFacadeBump,
-      bumpScale: 0.08,
-      roughness: 0.78,
-      metalness: 0.05,
+      bumpScale: 0.07,
+      roughness: 0.24,
+      clearcoat: 0.55,
     });
-    const glassMat = new THREE.MeshStandardMaterial({
+    const glassMat = createLegoPlasticMat('#ffffff', {
       map: this.textures.glassTowerMap,
-      roughness: 0.22,
-      metalness: 0.65,
+      roughness: 0.14,
+      clearcoat: 0.85,
     });
-    const roofMat = new THREE.MeshStandardMaterial({
+    const roofMat = createLegoPlasticMat('#94a3b8', {
       map: this.textures.roofTileMap,
-      color: '#64748b',
-      roughness: 0.8,
+      bumpMap: this.textures.roofTileBump,
+      bumpScale: 0.06,
+      roughness: 0.24,
     });
-    const acUnitMat = new THREE.MeshStandardMaterial({ color: '#94a3b8', roughness: 0.6, metalness: 0.3 });
+    const acUnitMat = createLegoPlasticMat('#cbd5e1', { roughness: 0.24 });
 
     for (const [bx, by, bw, bh, heightM, isGlass, tint] of blocks) {
       const wM = bw * TILE_M - 0.3;
@@ -713,26 +732,26 @@ export class Manila3DScene {
     const cz = (lm.tileY + lm.height * 0.5) * TILE_M;
     group.position.set(cx, 0, cz);
 
-    const wallMat = new THREE.MeshStandardMaterial({
+    const wallMat = createLegoPlasticMat(lm.color, {
       map: this.textures.buildingFacadeMap,
       bumpMap: this.textures.buildingFacadeBump,
-      bumpScale: 0.08,
-      color: lm.color,
-      roughness: 0.72,
-      metalness: 0.06,
+      bumpScale: 0.07,
+      roughness: 0.24,
+      clearcoat: 0.58,
     });
-    const roofMat = new THREE.MeshStandardMaterial({
+    const roofMat = createLegoPlasticMat(lm.roofColor, {
       map: this.textures.roofTileMap,
-      color: lm.roofColor,
-      roughness: 0.65,
+      bumpMap: this.textures.roofTileBump,
+      bumpScale: 0.07,
+      roughness: 0.22,
+      clearcoat: 0.62,
     });
-    const trimMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.5 });
-    const goldMat = new THREE.MeshStandardMaterial({
-      color: '#facc15',
+    const trimMat = createLegoPlasticMat('#f8fafc', { roughness: 0.2, clearcoat: 0.65 });
+    const goldMat = createLegoPlasticMat('#facc15', {
       emissive: '#d97706',
       emissiveIntensity: 0.25,
-      roughness: 0.3,
-      metalness: 0.6,
+      roughness: 0.18,
+      metalness: 0.4,
     });
 
     if (lm.id === 'ubelt_campus') {
@@ -1033,15 +1052,10 @@ export class Manila3DScene {
 
   private buildLrtTrain(): THREE.Group {
     const group = new THREE.Group();
-    const carMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.35, metalness: 0.25 });
-    const stripeMat = new THREE.MeshStandardMaterial({ color: '#facc15', roughness: 0.4 });
-    const greenStripeMat = new THREE.MeshStandardMaterial({ color: '#16a34a', roughness: 0.4 });
-    const winMat = new THREE.MeshStandardMaterial({
-      color: '#1e293b',
-      emissive: '#38bdf8',
-      emissiveIntensity: 0.35,
-      roughness: 0.2,
-    });
+    const carMat = createLegoPlasticMat('#f8fafc', { roughness: 0.2, clearcoat: 0.68 });
+    const stripeMat = createLegoPlasticMat('#facc15', { roughness: 0.2, clearcoat: 0.65 });
+    const greenStripeMat = createLegoPlasticMat('#16a34a', { roughness: 0.2, clearcoat: 0.65 });
+    const winMat = createLegoTransMat('#38bdf8', 0.72);
 
     for (let c = -1; c <= 1; c++) {
       const car = new THREE.Group();
@@ -1064,6 +1078,9 @@ export class Manila3DScene {
       winBand.position.y = 2.02;
       car.add(winBand);
 
+      // Authentic LEGO roof studs along each LRT-1 railcar!
+      addLegoStuds(car, 2.2, 6.8, 2.93, carMat, 0.78, 3, 7, 0.85);
+
       group.add(car);
     }
 
@@ -1074,11 +1091,23 @@ export class Manila3DScene {
   private buildTrees(treeTiles: Array<[number, number, boolean]>): void {
     if (treeTiles.length === 0) return;
 
-    const trunkGeo = new THREE.CylinderGeometry(0.32, 0.52, 5.4, 6);
-    const trunkMat = new THREE.MeshStandardMaterial({ color: '#78350f', roughness: 0.92 });
-    const crownGeo = new THREE.DodecahedronGeometry(2.75, 0);
-    const palmMat = new THREE.MeshStandardMaterial({ color: '#15803d', roughness: 0.82 });
-    const acaciaMat = new THREE.MeshStandardMaterial({ color: '#166534', roughness: 0.85 });
+    // Realistic Brick-Built LEGO Trees (stacked round brown bricks + terraced green studded foliage bricks!)
+    const trunkGeo = new THREE.CylinderGeometry(0.46, 0.56, 5.2, 10);
+    const trunkMat = createLegoPlasticMat('#854d0e', { roughness: 0.26 });
+    const lowerCrownGeo = new THREE.BoxGeometry(5.0, 1.45, 5.0);
+    const upperCrownGeo = new THREE.BoxGeometry(3.1, 1.25, 3.1);
+    const palmMat = createLegoPlasticMat('#22c55e', {
+      map: this.textures.grassMap,
+      bumpMap: this.textures.grassBump,
+      bumpScale: 0.06,
+      roughness: 0.22,
+    });
+    const acaciaMat = createLegoPlasticMat('#16a34a', {
+      map: this.textures.grassMap,
+      bumpMap: this.textures.grassBump,
+      bumpScale: 0.06,
+      roughness: 0.24,
+    });
 
     const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, treeTiles.length);
     trunks.castShadow = !this.isSoftwareGl;
@@ -1090,8 +1119,8 @@ export class Manila3DScene {
       const x = (tx + 0.5) * TILE_M;
       const z = (ty + 0.5) * TILE_M;
       this.dummy.position.set(x, isPalm ? 3.5 : 2.6, z);
-      this.dummy.rotation.set(0, (tx * 3 + ty) * 0.7, isPalm ? 0.1 : 0);
-      this.dummy.scale.set(1, isPalm ? 1.38 : 0.96, 1);
+      this.dummy.rotation.set(0, 0, isPalm ? 0.08 : 0);
+      this.dummy.scale.set(1, isPalm ? 1.35 : 0.96, 1);
       this.dummy.updateMatrix();
       trunks.setMatrixAt(idx, this.dummy.matrix);
     });
@@ -1100,33 +1129,49 @@ export class Manila3DScene {
     this.manilaRoot.add(trunks);
 
     if (palms.length > 0) {
-      const palmCrowns = new THREE.InstancedMesh(crownGeo, palmMat, palms.length);
-      palmCrowns.castShadow = !this.isSoftwareGl;
+      const palmBase = new THREE.InstancedMesh(lowerCrownGeo, palmMat, palms.length);
+      const palmTop = new THREE.InstancedMesh(upperCrownGeo, palmMat, palms.length);
+      palmBase.castShadow = !this.isSoftwareGl;
       palms.forEach(([tx, ty], i) => {
-        this.dummy.position.set((tx + 0.5) * TILE_M, 7.6, (ty + 0.5) * TILE_M);
-        this.dummy.rotation.set(0, i * 1.1, 0);
-        this.dummy.scale.set(1.25, 0.52, 1.25);
+        const x = (tx + 0.5) * TILE_M;
+        const z = (ty + 0.5) * TILE_M;
+        this.dummy.position.set(x, 7.2, z);
+        this.dummy.rotation.set(0, 0, 0);
+        this.dummy.scale.set(1.15, 0.58, 1.15);
         this.dummy.updateMatrix();
-        palmCrowns.setMatrixAt(i, this.dummy.matrix);
+        palmBase.setMatrixAt(i, this.dummy.matrix);
+
+        this.dummy.position.set(x, 8.15, z);
+        this.dummy.scale.set(0.85, 0.55, 0.85);
+        this.dummy.updateMatrix();
+        palmTop.setMatrixAt(i, this.dummy.matrix);
       });
-      palmCrowns.instanceMatrix.needsUpdate = true;
-      palmCrowns.computeBoundingSphere();
-      this.manilaRoot.add(palmCrowns);
+      palmBase.instanceMatrix.needsUpdate = true;
+      palmTop.instanceMatrix.needsUpdate = true;
+      this.manilaRoot.add(palmBase, palmTop);
     }
 
     if (acacias.length > 0) {
-      const acaciaCrowns = new THREE.InstancedMesh(crownGeo, acaciaMat, acacias.length);
-      acaciaCrowns.castShadow = !this.isSoftwareGl;
+      const acaciaBase = new THREE.InstancedMesh(lowerCrownGeo, acaciaMat, acacias.length);
+      const acaciaTop = new THREE.InstancedMesh(upperCrownGeo, acaciaMat, acacias.length);
+      acaciaBase.castShadow = !this.isSoftwareGl;
       acacias.forEach(([tx, ty], i) => {
-        this.dummy.position.set((tx + 0.5) * TILE_M, 6.2, (ty + 0.5) * TILE_M);
-        this.dummy.rotation.set(0, i * 0.9, 0);
-        this.dummy.scale.set(1.5, 0.85, 1.5);
+        const x = (tx + 0.5) * TILE_M;
+        const z = (ty + 0.5) * TILE_M;
+        this.dummy.position.set(x, 5.5, z);
+        this.dummy.rotation.set(0, 0, 0);
+        this.dummy.scale.set(1.22, 1.0, 1.22);
         this.dummy.updateMatrix();
-        acaciaCrowns.setMatrixAt(i, this.dummy.matrix);
+        acaciaBase.setMatrixAt(i, this.dummy.matrix);
+
+        this.dummy.position.set(x, 6.85, z);
+        this.dummy.scale.set(1.0, 1.0, 1.0);
+        this.dummy.updateMatrix();
+        acaciaTop.setMatrixAt(i, this.dummy.matrix);
       });
-      acaciaCrowns.instanceMatrix.needsUpdate = true;
-      acaciaCrowns.computeBoundingSphere();
-      this.manilaRoot.add(acaciaCrowns);
+      acaciaBase.instanceMatrix.needsUpdate = true;
+      acaciaTop.instanceMatrix.needsUpdate = true;
+      this.manilaRoot.add(acaciaBase, acaciaTop);
     }
   }
 
@@ -1195,20 +1240,11 @@ export class Manila3DScene {
   }
 
   private buildStudentRig(): StudentRig {
-    // True-to-human 1.70m Filipino university student proportions
+    // Realistic 1.72m Glossy Injection-Molded LEGO Minifigure Student!
     const root = new THREE.Group();
     const bodyGroup = new THREE.Group();
     root.add(bodyGroup);
 
-    const skinMat = new THREE.MeshStandardMaterial({ color: '#d8a47f', roughness: 0.72 });
-    const hairMat = new THREE.MeshStandardMaterial({ color: '#1f1713', roughness: 0.8 });
-    const torsoMat = new THREE.MeshStandardMaterial({ color: '#1d4ed8', roughness: 0.65 });
-    const pantsMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.8 });
-    const shoeMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.6 });
-    const bagMat = new THREE.MeshStandardMaterial({ color: '#f59e0b', roughness: 0.7 });
-    const eyeMat = new THREE.MeshBasicMaterial({ color: '#0f172a' });
-
-    // Grounded Contact Shadow
     const contactShadow = new THREE.Mesh(
       new THREE.PlaneGeometry(1.15, 1.15),
       new THREE.MeshBasicMaterial({
@@ -1221,267 +1257,66 @@ export class Manila3DScene {
     contactShadow.position.y = 0.04;
     root.add(contactShadow);
 
-    // Legs (pivoted at hips, y = 0.64m -> feet at y = 0.00m)
-    const legGeo = new THREE.BoxGeometry(0.18, 0.56, 0.2);
-    legGeo.translate(0, -0.28, 0);
-    const leftLeg = new THREE.Mesh(legGeo, pantsMat);
-    leftLeg.position.set(0, 0.64, -0.12);
-    leftLeg.castShadow = !this.isSoftwareGl;
-    const rightLeg = new THREE.Mesh(legGeo, pantsMat);
-    rightLeg.position.set(0, 0.64, 0.12);
-    rightLeg.castShadow = !this.isSoftwareGl;
-
-    const shoeGeo = new THREE.BoxGeometry(0.28, 0.12, 0.2);
-    const leftShoe = new THREE.Mesh(shoeGeo, shoeMat);
-    leftShoe.position.set(0.04, -0.58, 0);
-    leftLeg.add(leftShoe);
-    const rightShoe = new THREE.Mesh(shoeGeo, shoeMat);
-    rightShoe.position.set(0.04, -0.58, 0);
-    rightLeg.add(rightShoe);
-
-    bodyGroup.add(leftLeg, rightLeg);
-
-    // Torso (school uniform / polo) + Student Backpack
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.56, 0.46), torsoMat);
-    torso.position.set(0, 0.92, 0);
-    torso.castShadow = !this.isSoftwareGl;
-    bodyGroup.add(torso);
-
-    const backpack = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.44, 0.36), bagMat);
-    backpack.position.set(-0.22, 0.94, 0);
-    backpack.castShadow = !this.isSoftwareGl;
-    bodyGroup.add(backpack);
-
-    // Arms
-    const armGeo = new THREE.BoxGeometry(0.16, 0.46, 0.16);
-    armGeo.translate(0, -0.22, 0);
-    const leftArm = new THREE.Mesh(armGeo, skinMat);
-    leftArm.position.set(0, 1.14, -0.31);
-    const rightArm = new THREE.Mesh(armGeo, skinMat);
-    rightArm.position.set(0, 1.14, 0.31);
-    bodyGroup.add(leftArm, rightArm);
-
-    // Head + Stylized HD-Pixel Hair + Crisp Eyes (top of hair at exactly 1.70m!)
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.36, 0.36), skinMat);
-    head.position.set(0, 1.42, 0);
-    head.castShadow = !this.isSoftwareGl;
-    bodyGroup.add(head);
-
-    const hairTop = new THREE.Mesh(new THREE.BoxGeometry(0.41, 0.15, 0.41), hairMat);
-    hairTop.position.set(-0.02, 1.625, 0);
-    bodyGroup.add(hairTop);
-
-    const hairBack = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.26, 0.39), hairMat);
-    hairBack.position.set(-0.17, 1.48, 0);
-    bodyGroup.add(hairBack);
-
-    // Extra Spiky Hair Crest (shown when hairStyle === 'spiky')
-    const hairSpikes = new THREE.Group();
-    for (const [sx, sy, sz] of [
-      [0.06, 1.72, -0.09],
-      [0.08, 1.75, 0],
-      [0.06, 1.72, 0.09],
-      [-0.08, 1.71, 0],
-    ]) {
-      const spike = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.14, 0.09), hairMat);
-      spike.position.set(sx, sy, sz);
-      hairSpikes.add(spike);
-    }
-    hairSpikes.visible = false;
-    bodyGroup.add(hairSpikes);
-
-    // Accessories: Glasses, Cap, Headband (toggled cleanly by syncStudentAppearance!)
-    const glassesGroup = new THREE.Group();
-    const frameMat = new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.3, metalness: 0.5 });
-    const lensMat = new THREE.MeshStandardMaterial({ color: '#bae6fd', roughness: 0.1, metalness: 0.2, transparent: true, opacity: 0.55 });
-    for (const gz of [-0.085, 0.085]) {
-      const rim = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.09, 0.11), frameMat);
-      rim.position.set(0.19, 1.44, gz);
-      glassesGroup.add(rim);
-      const lens = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.06, 0.08), lensMat);
-      lens.position.set(0.192, 1.44, gz);
-      glassesGroup.add(lens);
-    }
-    const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.025, 0.07), frameMat);
-    bridge.position.set(0.19, 1.45, 0);
-    glassesGroup.add(bridge);
-    glassesGroup.visible = false;
-    bodyGroup.add(glassesGroup);
-
-    const capGroup = new THREE.Group();
-    const capMat = new THREE.MeshStandardMaterial({ color: '#dc2626', roughness: 0.65 });
-    const capCrown = new THREE.Mesh(new THREE.BoxGeometry(0.43, 0.13, 0.43), capMat);
-    capCrown.position.set(0, 1.66, 0);
-    capGroup.add(capCrown);
-    const capBrim = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.04, 0.4), capMat);
-    capBrim.position.set(0.24, 1.61, 0);
-    capGroup.add(capBrim);
-    capGroup.visible = false;
-    bodyGroup.add(capGroup);
-
-    const headbandMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(0.42, 0.07, 0.42),
-      new THREE.MeshStandardMaterial({ color: '#facc15', roughness: 0.6 })
+    const lego = buildLegoMinifigureRig(
+      '#d8a47f',
+      '#1f1713',
+      '#1d4ed8',
+      '#1e293b',
+      '#f59e0b',
+      true,
+      undefined,
+      'smile'
     );
-    headbandMesh.position.set(0, 1.56, 0);
-    headbandMesh.visible = false;
-    bodyGroup.add(headbandMesh);
+    // Align LEGO Minifigure forward (+Z) with scene3d's entity forward (+X)!
+    lego.group.rotation.y = Math.PI / 2;
+    bodyGroup.add(lego.group);
 
-    const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.06, 0.05), eyeMat);
-    eyeL.position.set(0.17, 1.44, -0.08);
-    const eyeR = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.06, 0.05), eyeMat);
-    eyeR.position.set(0.17, 1.44, 0.08);
-    bodyGroup.add(eyeL, eyeR);
-
-    return {
-      root,
-      bodyGroup,
-      leftLeg,
-      rightLeg,
-      leftArm,
-      rightArm,
-      torsoMat,
-      pantsMat,
-      bagMat,
-      skinMat,
-      hairMat,
-      hairTop,
-      hairBack,
-      hairSpikes,
-      glassesGroup,
-      capGroup,
-      headbandMesh,
-      contactShadow,
-    };
+    return { root, bodyGroup, lego, contactShadow };
   }
 
   public syncStudentAppearance(profile: CharacterCustomization): void {
-    this.studentRig.skinMat.color.set(profile.skinTone);
-    this.studentRig.hairMat.color.set(profile.hairColor);
-    this.studentRig.torsoMat.color.set(profile.outfitColor);
-    this.studentRig.pantsMat.color.set(profile.pantsColor ?? '#1e293b');
-    this.studentRig.bagMat.color.set(profile.backpackColor ?? '#f59e0b');
-
-    const style = profile.hairStyle ?? 'classic';
-    this.studentRig.hairSpikes.visible = style === 'spiky';
-    if (style === 'long') {
-      this.studentRig.hairTop.scale.set(1.04, 1.05, 1.08);
-      this.studentRig.hairBack.scale.set(1.2, 2.05, 1.08);
-      this.studentRig.hairBack.position.set(-0.18, 1.32, 0);
-      this.studentRig.hairBack.visible = true;
-    } else if (style === 'bob') {
-      this.studentRig.hairTop.scale.set(1.08, 1.08, 1.12);
-      this.studentRig.hairBack.scale.set(1.15, 1.42, 1.12);
-      this.studentRig.hairBack.position.set(-0.17, 1.42, 0);
-      this.studentRig.hairBack.visible = true;
-    } else if (style === 'fade') {
-      this.studentRig.hairTop.scale.set(0.95, 0.72, 0.95);
-      this.studentRig.hairBack.visible = false;
-    } else {
-      // classic or spiky base
-      this.studentRig.hairTop.scale.set(1, 1, 1);
-      this.studentRig.hairBack.scale.set(1, 1, 1);
-      this.studentRig.hairBack.position.set(-0.17, 1.48, 0);
-      this.studentRig.hairBack.visible = true;
-    }
-
-    const acc = profile.accessory ?? 'none';
-    this.studentRig.glassesGroup.visible = acc === 'glasses';
-    this.studentRig.capGroup.visible = acc === 'cap';
-    this.studentRig.headbandMesh.visible = acc === 'headband';
+    this.studentRig.lego.setCustomization({
+      skinTone: profile.skinTone,
+      hairColor: profile.hairColor,
+      outfitColor: profile.outfitColor,
+      pantsColor: profile.pantsColor ?? '#1e293b',
+      backpackColor: profile.backpackColor ?? '#f59e0b',
+      hairStyle: profile.hairStyle ?? 'classic',
+      accessory: profile.accessory ?? 'none',
+    });
   }
 
   /**
-   * Builds a composite multi-part 3D Human NPC rig calibrated to true 1.68m human height.
+   * Builds an authentic glossy LEGO Minifigure NPC rig (1.70m human scale).
    */
   private buildNpcRig(npc: NpcEntity, parentGroup: THREE.Group): NpcRig {
     const root = new THREE.Group();
-
-    const skinMat = new THREE.MeshStandardMaterial({ color: npc.skinTone, roughness: 0.72 });
-    const hairMat = new THREE.MeshStandardMaterial({ color: npc.hairColor, roughness: 0.82 });
-    const shirtMat = new THREE.MeshStandardMaterial({ color: npc.shirtColor, roughness: 0.62 });
-    const pantsMat = new THREE.MeshStandardMaterial({ color: npc.pantsColor, roughness: 0.82 });
-    const shoeMat = new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.65 });
-    const eyeMat = new THREE.MeshBasicMaterial({ color: '#0f172a' });
-
-    const contactShadow = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.1, 1.1),
-      new THREE.MeshBasicMaterial({
-        map: this.textures.contactShadowMap,
-        transparent: true,
-        depthWrite: false,
-      })
+    const isLuna = npc.id === 'npc_midnight_luna';
+    const lego = buildLegoMinifigureRig(
+      npc.skinTone,
+      npc.hairColor,
+      npc.shirtColor,
+      npc.pantsColor,
+      '#475569',
+      npc.hasBackpack,
+      this.textures.contactShadowMap,
+      isLuna ? 'wink' : 'smile'
     );
-    contactShadow.rotation.x = -Math.PI / 2;
-    contactShadow.position.y = 0.04;
-    root.add(contactShadow);
-
-    const legGeo = new THREE.BoxGeometry(0.17, 0.55, 0.19);
-    legGeo.translate(0, -0.275, 0);
-    const leftLeg = new THREE.Mesh(legGeo, pantsMat);
-    leftLeg.position.set(0, 0.62, -0.11);
-    const rightLeg = new THREE.Mesh(legGeo, pantsMat);
-    rightLeg.position.set(0, 0.62, 0.11);
-
-    const shoeGeo = new THREE.BoxGeometry(0.26, 0.11, 0.19);
-    const leftShoe = new THREE.Mesh(shoeGeo, shoeMat);
-    leftShoe.position.set(0.04, -0.56, 0);
-    leftLeg.add(leftShoe);
-    const rightShoe = new THREE.Mesh(shoeGeo, shoeMat);
-    rightShoe.position.set(0.04, -0.56, 0);
-    rightLeg.add(rightShoe);
-    root.add(leftLeg, rightLeg);
-
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.31, 0.55, 0.44), shirtMat);
-    torso.position.set(0, 0.9, 0);
-    torso.castShadow = !this.isSoftwareGl;
-    root.add(torso);
-
-    if (npc.hasBackpack) {
-      const bag = new THREE.Mesh(
-        new THREE.BoxGeometry(0.18, 0.42, 0.34),
-        new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.78 })
-      );
-      bag.position.set(-0.21, 0.92, 0);
-      root.add(bag);
+    if (isLuna) {
+      lego.setCustomization({
+        skinTone: npc.skinTone,
+        hairColor: npc.hairColor,
+        outfitColor: npc.shirtColor,
+        pantsColor: npc.pantsColor,
+        backpackColor: '#ec4899',
+        hairStyle: 'long',
+        accessory: 'none',
+      });
     }
-
-    const armGeo = new THREE.BoxGeometry(0.15, 0.45, 0.15);
-    armGeo.translate(0, -0.21, 0);
-    const leftArm = new THREE.Mesh(armGeo, skinMat);
-    leftArm.position.set(0, 1.12, -0.29);
-    const rightArm = new THREE.Mesh(armGeo, skinMat);
-    rightArm.position.set(0, 1.12, 0.29);
-    root.add(leftArm, rightArm);
-
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.35, 0.35), skinMat);
-    head.position.set(0, 1.4, 0);
-    root.add(head);
-
-    const hair = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.15, 0.4), hairMat);
-    hair.position.set(-0.02, 1.6, 0);
-    root.add(hair);
-
-    // Stylish long flowing hair for Luna (11 PM Midnight Jeepney Muse!)
-    if (npc.id === 'npc_midnight_luna') {
-      const longBack = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.54, 0.4), hairMat);
-      longBack.position.set(-0.19, 1.32, 0);
-      root.add(longBack);
-      const sideL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.38, 0.08), hairMat);
-      sideL.position.set(0.02, 1.36, -0.19);
-      const sideR = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.38, 0.08), hairMat);
-      sideR.position.set(0.02, 1.36, 0.19);
-      root.add(sideL, sideR);
-    }
-
-    const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.06, 0.05), eyeMat);
-    eyeL.position.set(0.165, 1.42, -0.075);
-    const eyeR = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.06, 0.05), eyeMat);
-    eyeR.position.set(0.165, 1.42, 0.075);
-    root.add(eyeL, eyeR);
-
+    lego.group.rotation.y = Math.PI / 2;
+    root.add(lego.group);
     parentGroup.add(root);
-    return { root, leftLeg, rightLeg, leftArm, rightArm };
+    return { root, lego };
   }
 
   private syncNpcList(
@@ -1498,10 +1333,10 @@ export class Manila3DScene {
       rig.root.position.set(npc.x * WORLD_SCALE, 0, npc.y * WORLD_SCALE);
       rig.root.rotation.y = -Math.atan2(npc.facingY, npc.facingX);
       const stride = npc.speed > 0 && npc.pauseTimer <= 0 ? Math.sin(npc.walkDist * 0.25) * 0.48 : 0;
-      rig.leftLeg.rotation.z = stride;
-      rig.rightLeg.rotation.z = -stride;
-      rig.leftArm.rotation.z = -stride * 0.75;
-      rig.rightArm.rotation.z = stride * 0.75;
+      rig.lego.leftLeg.rotation.x = stride;
+      rig.lego.rightLeg.rotation.x = -stride;
+      rig.lego.leftArm.rotation.x = -stride * 0.75;
+      rig.lego.rightArm.rotation.x = stride * 0.75;
     }
   }
 
@@ -1510,28 +1345,19 @@ export class Manila3DScene {
     const body = new THREE.Group();
     root.add(body);
 
-    const primaryMat = new THREE.MeshStandardMaterial({
-      color: v.primaryColor,
-      roughness: 0.38,
-      metalness: 0.28,
-    });
-    const accentMat = new THREE.MeshStandardMaterial({
-      color: v.accentColor,
-      roughness: 0.35,
-      metalness: 0.22,
-    });
-    const chromeMat = new THREE.MeshStandardMaterial({
-      color: '#e2e8f0',
-      roughness: 0.18,
-      metalness: 0.88,
-    });
-    const glassMat = new THREE.MeshStandardMaterial({
-      color: '#0f172a',
-      roughness: 0.15,
-      metalness: 0.65,
-    });
-    const tireMat = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.88 });
-    const hubMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.3, metalness: 0.7 });
+    const isGrab = v.id === 'v_starter_grab_moto' || v.signboard === 'GRAB-MOTO';
+    const legoVeh = buildLegoVehicleRig(
+      v.kind,
+      v.primaryColor,
+      v.accentColor,
+      undefined,
+      isGrab
+    );
+    // Align LEGO Vehicle forward (+Z) with scene3d's entity forward (+X)!
+    legoVeh.group.rotation.y = Math.PI / 2;
+    body.add(legoVeh.group);
+
+    // Subtle emissive headlight / taillight indicators controlled dynamically at night
     const headlightMat = new THREE.MeshStandardMaterial({
       color: '#fef9c3',
       emissive: '#fef08a',
@@ -1545,178 +1371,10 @@ export class Manila3DScene {
       roughness: 0.2,
     });
 
-    const wheels: THREE.Object3D[] = [];
-    const makeWheel = (x: number, y: number, z: number, radius = 0.34, width = 0.22) => {
-      const wGroup = new THREE.Group();
-      wGroup.position.set(x, y, z);
-      const tire = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, width, 10), tireMat);
-      tire.rotation.x = Math.PI / 2;
-      wGroup.add(tire);
-      const hub = new THREE.Mesh(new THREE.BoxGeometry(radius * 0.9, radius * 0.28, width + 0.04), hubMat);
-      wGroup.add(hub);
-      body.add(wGroup);
-      wheels.push(wGroup);
-    };
-
-    let shadowW = 5.2;
-    let shadowD = 2.6;
-
-    if (v.kind === 'jeepney') {
-      // Iconic Philippine Sarao Jeepney! True real-world scale: 5.60m L x 2.16m W x 2.38m H (taller than 1.70m human!)
-      shadowW = 6.2;
-      shadowD = 2.8;
-
-      // Rear passenger cabin
-      const cabin = new THREE.Mesh(new THREE.BoxGeometry(3.65, 1.76, 2.12), primaryMat);
-      cabin.position.set(-0.82, 1.38, 0);
-      cabin.castShadow = !this.isSoftwareGl;
-      body.add(cabin);
-
-      // Fiesta side stripes
-      const stripe = new THREE.Mesh(new THREE.BoxGeometry(3.72, 0.36, 2.2), accentMat);
-      stripe.position.set(-0.82, 1.12, 0);
-      body.add(stripe);
-
-      // Iconic stainless steel Chrome Hood & Radiator Grille!
-      const hood = new THREE.Mesh(new THREE.BoxGeometry(1.62, 1.16, 1.88), chromeMat);
-      hood.position.set(1.75, 1.08, 0);
-      hood.castShadow = !this.isSoftwareGl;
-      body.add(hood);
-
-      const bumper = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.34, 2.22), chromeMat);
-      bumper.position.set(2.68, 0.62, 0);
-      body.add(bumper);
-
-      // Windshield + Route Signboard
-      const windshield = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.72, 1.86), glassMat);
-      windshield.position.set(1.02, 1.88, 0);
-      body.add(windshield);
-
-      const signboard = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.28, 1.15), accentMat);
-      signboard.position.set(1.08, 1.62, 0.14);
-      body.add(signboard);
-
-      // Extended Roof + Chrome Top Rack (reaches 2.38m!)
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.22, 2.2), chromeMat);
-      roof.position.set(-0.48, 2.27, 0);
-      body.add(roof);
-
-      // Headlights & Taillights
-      for (const lz of [-0.66, 0.66]) {
-        const hl = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.24, 0.28), headlightMat);
-        hl.position.set(2.58, 1.02, lz);
-        body.add(hl);
-        const tl = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.24, 0.26), taillightMat);
-        tl.position.set(-2.68, 0.94, lz);
-        body.add(tl);
-      }
-
-      makeWheel(1.65, 0.44, -1.04, 0.44, 0.28);
-      makeWheel(1.65, 0.44, 1.04, 0.44, 0.28);
-      makeWheel(-1.65, 0.44, -1.04, 0.44, 0.28);
-      makeWheel(-1.65, 0.44, 1.04, 0.44, 0.28);
-    } else if (v.kind === 'tricycle') {
-      // TODA Philippine Tricycle (True real-world scale: 2.75m L x 1.90m W x 1.86m H!)
-      shadowW = 3.2;
-      shadowD = 2.4;
-
-      const motoBody = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.66, 0.56), primaryMat);
-      motoBody.position.set(0, 0.78, -0.58);
-      motoBody.castShadow = !this.isSoftwareGl;
-      body.add(motoBody);
-
-      const sidecar = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.96, 1.16), primaryMat);
-      sidecar.position.set(-0.08, 0.9, 0.48);
-      sidecar.castShadow = !this.isSoftwareGl;
-      body.add(sidecar);
-
-      const canopy = new THREE.Mesh(new THREE.BoxGeometry(2.12, 0.18, 1.44), accentMat);
-      canopy.position.set(-0.06, 1.77, 0.36);
-      body.add(canopy);
-
-      const windshield = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.56, 1.02), glassMat);
-      windshield.position.set(0.86, 1.44, 0.48);
-      body.add(windshield);
-
-      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 0.24), headlightMat);
-      hl.position.set(1.14, 0.94, -0.58);
-      body.add(hl);
-
-      makeWheel(0.92, 0.34, -0.58, 0.34, 0.2);
-      makeWheel(-0.92, 0.34, -0.58, 0.34, 0.2);
-      makeWheel(-0.12, 0.34, 1.1, 0.34, 0.2);
-    } else if (v.kind === 'motorbike') {
-      // Commuter Motorbike (2.15m L x 0.78m W x 1.18m H)
-      shadowW = 2.6;
-      shadowD = 1.2;
-
-      const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.58, 0.52), primaryMat);
-      chassis.position.set(0, 0.72, 0);
-      chassis.castShadow = !this.isSoftwareGl;
-      body.add(chassis);
-
-      const fairing = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.52, 0.6), accentMat);
-      fairing.position.set(0.72, 1.0, 0);
-      body.add(fairing);
-
-      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.2, 0.26), headlightMat);
-      hl.position.set(1.04, 1.04, 0);
-      body.add(hl);
-
-      makeWheel(0.84, 0.34, 0, 0.34, 0.22);
-      makeWheel(-0.84, 0.34, 0, 0.34, 0.22);
-    } else {
-      // Taxi Sedan (4.45m x 1.86m x 1.58m) or UV Express Van (4.90m x 1.96m x 2.12m)
-      const isVan = v.kind === 'uv_express';
-      shadowW = isVan ? 5.5 : 4.9;
-      shadowD = 2.5;
-
-      const lower = new THREE.Mesh(
-        new THREE.BoxGeometry(isVan ? 4.85 : 4.4, isVan ? 0.92 : 0.78, isVan ? 1.96 : 1.86),
-        primaryMat
-      );
-      lower.position.set(0, isVan ? 0.86 : 0.76, 0);
-      lower.castShadow = !this.isSoftwareGl;
-      body.add(lower);
-
-      const upper = new THREE.Mesh(
-        new THREE.BoxGeometry(isVan ? 4.1 : 2.45, isVan ? 0.96 : 0.62, isVan ? 1.82 : 1.66),
-        isVan ? primaryMat : glassMat
-      );
-      upper.position.set(isVan ? -0.15 : -0.22, isVan ? 1.68 : 1.38, 0);
-      upper.castShadow = !this.isSoftwareGl;
-      body.add(upper);
-
-      const sideStripe = new THREE.Mesh(
-        new THREE.BoxGeometry(isVan ? 4.9 : 4.45, 0.22, isVan ? 2.02 : 1.92),
-        accentMat
-      );
-      sideStripe.position.set(0, isVan ? 0.88 : 0.78, 0);
-      body.add(sideStripe);
-
-      if (v.kind === 'taxi') {
-        const taxiTop = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.24, 0.78), accentMat);
-        taxiTop.position.set(-0.14, 1.8, 0);
-        body.add(taxiTop);
-      }
-
-      for (const lz of [-0.62, 0.62]) {
-        const hl = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.22, 0.34), headlightMat);
-        hl.position.set(isVan ? 2.44 : 2.22, 0.84, lz);
-        body.add(hl);
-        const tl = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.22, 0.34), taillightMat);
-        tl.position.set(isVan ? -2.44 : -2.22, 0.84, lz);
-        body.add(tl);
-      }
-
-      const wx = isVan ? 1.56 : 1.38;
-      const wz = isVan ? 0.98 : 0.92;
-      const wr = isVan ? 0.4 : 0.38;
-      makeWheel(wx, wr, -wz, wr, 0.25);
-      makeWheel(wx, wr, wz, wr, 0.25);
-      makeWheel(-wx, wr, -wz, wr, 0.25);
-      makeWheel(-wx, wr, wz, wr, 0.25);
-    }
+    const shadowW =
+      v.kind === 'jeepney' ? 6.0 : v.kind === 'motorbike' ? 2.8 : v.kind === 'tricycle' ? 3.2 : 5.0;
+    const shadowD =
+      v.kind === 'motorbike' ? 1.5 : v.kind === 'tricycle' ? 2.4 : 2.7;
 
     const contactShadow = new THREE.Mesh(
       new THREE.PlaneGeometry(shadowW, shadowD),
@@ -1731,7 +1389,144 @@ export class Manila3DScene {
     root.add(contactShadow);
 
     this.manilaRoot.add(root);
-    return { root, body, wheels, headlightMat, taillightMat, contactShadow };
+    return {
+      root,
+      body,
+      wheels: legoVeh.wheels,
+      headlightMat,
+      taillightMat,
+      contactShadow,
+    };
+  }
+
+  private buildLegoPhysicsPropMesh(prop: LegoPhysicsProp): THREE.Object3D {
+    const grp = new THREE.Group();
+
+    if (prop.kind === 'cone') {
+      // Realistic LEGO Orange Traffic Cone with white brick stripe & hollow top stud!
+      const baseMat = createLegoPlasticMat('#f97316', { roughness: 0.2, clearcoat: 0.65 });
+      const whiteMat = createLegoPlasticMat('#f8fafc', { roughness: 0.2 });
+      const base = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.14, 0.68), baseMat);
+      base.position.y = 0.07;
+      const cone = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.30, 0.72, 12), baseMat);
+      cone.position.y = 0.48;
+      cone.castShadow = !this.isSoftwareGl;
+      const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.23, 0.18, 12), whiteMat);
+      stripe.position.y = 0.52;
+      const topStud = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.08, 10), baseMat);
+      topStud.position.y = 0.87;
+      grp.add(base, cone, stripe, topStud);
+    } else if (prop.kind === 'crate') {
+      // Realistic LEGO Studded Cargo Crate!
+      const crateMat = createLegoPlasticMat(prop.color, { roughness: 0.24, clearcoat: 0.55 });
+      const trimMat = createLegoPlasticMat('#78350f', { roughness: 0.26 });
+      const box = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.85, 0.95), crateMat);
+      box.position.y = 0.425;
+      box.castShadow = !this.isSoftwareGl;
+      const band = new THREE.Mesh(new THREE.BoxGeometry(0.99, 0.14, 0.99), trimMat);
+      band.position.y = 0.425;
+      grp.add(box, band);
+      addLegoStuds(grp, 0.72, 0.72, 0.85, crateMat, 0.36, 2, 2, 0.62);
+    } else if (prop.kind === 'barrel') {
+      // Realistic LEGO 2x2 Round Barrel with top stud rim!
+      const bMat = createLegoPlasticMat(prop.color, { roughness: 0.22, clearcoat: 0.62 });
+      const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 1.02, 14), bMat);
+      cyl.position.y = 0.51;
+      cyl.castShadow = !this.isSoftwareGl;
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.43, 0.04, 6, 14), bMat);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.y = 0.52;
+      const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.10, 12), bMat);
+      lid.position.y = 1.06;
+      grp.add(cyl, ring, lid);
+    } else if (prop.kind === 'basketball') {
+      // Glossy LEGO Orange Basketball!
+      const ballMat = createLegoPlasticMat('#ea580c', { roughness: 0.22, clearcoat: 0.65 });
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(0.36, 14, 12), ballMat);
+      ball.position.y = 0.36;
+      ball.castShadow = !this.isSoftwareGl;
+      const seamMat = createLegoPlasticMat('#1e293b');
+      const seam = new THREE.Mesh(new THREE.TorusGeometry(0.365, 0.018, 6, 16), seamMat);
+      seam.position.y = 0.36;
+      grp.add(ball, seam);
+    } else {
+      // Iconic Spinning Collectible Gold / Blue LEGO 1x1 Round Stud Coin!
+      const isBlue = prop.color === '#38bdf8';
+      const coinMat = createLegoPlasticMat(prop.color, {
+        emissive: isBlue ? '#0284c7' : '#d97706',
+        emissiveIntensity: 0.45,
+        roughness: 0.14,
+        metalness: 0.55,
+        clearcoat: 0.85,
+      });
+      const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.16, 14), coinMat);
+      disc.rotation.x = Math.PI / 2;
+      disc.position.y = 0.62;
+      const innerStud = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.24, 12), coinMat);
+      innerStud.rotation.x = Math.PI / 2;
+      innerStud.position.y = 0.62;
+      grp.add(disc, innerStud);
+    }
+
+    return grp;
+  }
+
+  private syncPhysicsPropsAndDebris(world: WorldSimulation, activeMap: 'manila' | 'school' | 'interior'): void {
+    for (let i = 0; i < world.physicsProps.length; i++) {
+      const prop = world.physicsProps[i];
+      let mesh = this.physicsPropMeshes.get(prop.id);
+      if (!mesh) {
+        mesh = this.buildLegoPhysicsPropMesh(prop);
+        if (prop.map === 'school') {
+          this.schoolRoot.add(mesh);
+        } else {
+          this.manilaRoot.add(mesh);
+        }
+        this.physicsPropMeshes.set(prop.id, mesh);
+      }
+
+      const visible = prop.map === activeMap && !prop.collected;
+      mesh.visible = visible;
+      if (!visible) continue;
+
+      const bob = prop.kind === 'stud_coin' ? Math.sin(this.elapsed * 4.2 + i) * 0.16 : 0;
+      mesh.position.set(
+        prop.x * WORLD_SCALE,
+        prop.z * WORLD_SCALE + bob,
+        prop.y * WORLD_SCALE
+      );
+      mesh.rotation.set(prop.rotX, prop.rotY, prop.rotZ);
+    }
+
+    // Sync tumbling 1x1 LEGO brick debris burst pool!
+    const debris = world.brickDebris;
+    for (let i = 0; i < MAX_BRICK_DEBRIS; i++) {
+      if (i < debris.length) {
+        const d = debris[i];
+        const lifeFrac = Math.max(0.1, d.life / Math.max(0.01, d.maxLife));
+        const sc = 0.65 + lifeFrac * 0.35;
+        this.dummy.position.set(
+          d.x * WORLD_SCALE,
+          Math.max(0.09, d.z * WORLD_SCALE),
+          d.y * WORLD_SCALE
+        );
+        this.dummy.rotation.set(d.rotX, d.rotY, d.rotZ);
+        this.dummy.scale.set(sc, sc, sc);
+        this.dummy.updateMatrix();
+        this.brickDebrisMesh.setMatrixAt(i, this.dummy.matrix);
+        this.tmpColor.set(d.color);
+        this.brickDebrisMesh.setColorAt(i, this.tmpColor);
+      } else {
+        this.dummy.position.set(0, -60, 0);
+        this.dummy.scale.set(0.001, 0.001, 0.001);
+        this.dummy.updateMatrix();
+        this.brickDebrisMesh.setMatrixAt(i, this.dummy.matrix);
+      }
+    }
+    this.brickDebrisMesh.instanceMatrix.needsUpdate = true;
+    if (this.brickDebrisMesh.instanceColor) {
+      this.brickDebrisMesh.instanceColor.needsUpdate = true;
+    }
   }
 
   private updateAtmosphere(progress: StudentProgressState, lightningFlash: number, dt: number): void {
@@ -2045,7 +1840,7 @@ export class Manila3DScene {
         rig.body.rotation.x = v.roll;
 
         for (const w of rig.wheels) {
-          w.rotation.z = -v.wheelSpin;
+          w.rotation.x = v.wheelSpin;
         }
 
         rig.headlightMat.emissiveIntensity = isDark ? 2.4 : 0.45;
@@ -2166,8 +1961,8 @@ export class Manila3DScene {
           );
           this.midnightNpcRig.root.rotation.y = -Math.atan2(egg.npc.facingY, egg.npc.facingX);
           // Playful welcoming wave/sway while waiting by her midnight jeepney
-          this.midnightNpcRig.rightArm.rotation.z = -0.35 + Math.sin(this.elapsed * 4.5) * 0.25;
-          this.midnightNpcRig.leftArm.rotation.z = 0.08;
+          this.midnightNpcRig.lego.rightArm.rotation.x = -0.55 + Math.sin(this.elapsed * 4.5) * 0.32;
+          this.midnightNpcRig.lego.leftArm.rotation.x = 0.08;
         }
       } else {
         if (this.midnightJeepRig) {
@@ -2201,15 +1996,21 @@ export class Manila3DScene {
       this.studentRig.bodyGroup.scale.set(invSquash, p.squashY, invSquash);
 
       const stride = p.zHeight > 1 ? 0.65 : Math.sin(p.walkDist * 0.26) * 0.55;
-      this.studentRig.leftLeg.rotation.z = stride;
-      this.studentRig.rightLeg.rotation.z = -stride;
-      this.studentRig.leftArm.rotation.z = -stride * 0.85;
-      this.studentRig.rightArm.rotation.z = stride * 0.85;
+      this.studentRig.lego.leftLeg.rotation.x = stride;
+      this.studentRig.lego.rightLeg.rotation.x = -stride;
+      this.studentRig.lego.leftArm.rotation.x = -stride * 0.85;
+      this.studentRig.lego.rightArm.rotation.x = stride * 0.85;
 
       // Shrink contact shadow subtly when jumping high
       const shadowScale = Math.max(0.45, 1 - py * 0.15);
       this.studentRig.contactShadow.scale.set(shadowScale, shadowScale, 1);
     }
+
+    // Sync Interactive LEGO Rigid-Body Physics Props & Tumbling 1x1 Brick Debris!
+    this.syncPhysicsPropsAndDebris(
+      world,
+      inInterior ? 'interior' : inSchool ? 'school' : 'manila'
+    );
 
     // Sync 3D Particle Pool
     for (let i = 0; i < MAX_PARTICLES; i++) {
