@@ -11,10 +11,13 @@ import {
 import {
   getBackgroundMeta,
   getCourseMeta,
+  getDailyStoryForDay,
   PART_TIME_JOBS,
   ROMANCE_CHARACTERS,
+  STORY_QUESTS,
 } from '../game/storyData';
 import {
+  academicsToGwa,
   canAttendClass,
   canDormStudy,
   canEatCanteenMeal,
@@ -49,6 +52,9 @@ export type ActiveInteraction =
 interface LocationAndEventModalProps {
   interaction: ActiveInteraction;
   progress: StudentProgressState;
+  onTriggerActiveMission: (landmark: Landmark) => void;
+  onCompleteSideHustle: (landmark: Landmark) => void;
+  onCompleteDailyStory: (landmark: Landmark) => void;
   onStartSideHustle: (job: PartTimeJob, landmark: Landmark) => void;
   onStartMiniGame: (miniGameId: MiniGameId, landmark: Landmark) => void;
   onQuickLandmarkAction: (actionId: string, landmark: Landmark) => void;
@@ -67,6 +73,9 @@ interface LocationAndEventModalProps {
 export const LocationAndEventModal: React.FC<LocationAndEventModalProps> = ({
   interaction,
   progress,
+  onTriggerActiveMission,
+  onCompleteSideHustle,
+  onCompleteDailyStory,
   onStartSideHustle,
   onStartMiniGame,
   onQuickLandmarkAction,
@@ -82,6 +91,128 @@ export const LocationAndEventModal: React.FC<LocationAndEventModalProps> = ({
   useEffect(() => {
     setSelectedOption(null);
   }, [interaction]);
+
+  // Cleanly separated Priority Cards (Active Story Mission, Side Hustle Delivery, Unique Daily Story)
+  // so missions NEVER overlap or block normal station/room functions!
+  const renderPriorityBanners = (landmark: Landmark) => {
+    const activeQuest = STORY_QUESTS[progress.storyIndex];
+    const hasStoryQuestHere = Boolean(
+      activeQuest && activeQuest.targetLandmarkId === landmark.id
+    );
+    const hasHustleDropHere = Boolean(
+      progress.activeHustle && progress.activeHustle.dropoffLandmarkId === landmark.id
+    );
+    const dailyStory = getDailyStoryForDay(progress.day);
+    const hasDailyStoryHere =
+      dailyStory.targetLandmarkId === landmark.id &&
+      !progress.dailyCaps.dailyStoryCompletedToday;
+
+    if (!hasStoryQuestHere && !hasHustleDropHere && !hasDailyStoryHere) {
+      return null;
+    }
+
+    let missionBlockedReason: string | null = null;
+    if (hasStoryQuestHere && activeQuest) {
+      if (activeQuest.requiredCash && progress.cash < activeQuest.requiredCash) {
+        missionBlockedReason = `Need ₱${activeQuest.requiredCash} cash (currently ₱${Math.round(progress.cash)}). Complete a Side Hustle first!`;
+      } else if (progress.storyIndex === STORY_QUESTS.length - 1) {
+        if (progress.tuitionPaid < progress.tuitionRequired) {
+          const left = progress.tuitionRequired - progress.tuitionPaid;
+          missionBlockedReason = `Registrar Hold: Clear remaining ₱${left} Tuition before Final Defense.`;
+        } else {
+          const course = getCourseMeta(progress.profile.course);
+          const gwa = academicsToGwa(progress.academics);
+          if (gwa > course.gwaRetentionMax) {
+            missionBlockedReason = `Academic Hold: Improve GWA (${gwa.toFixed(2)}) to ≤ ${course.gwaRetentionMax.toFixed(2)} first.`;
+          }
+        }
+      }
+    }
+
+    const dailyRewardParts: string[] = [];
+    if (dailyStory.rewardCash) dailyRewardParts.push(`+₱${dailyStory.rewardCash}`);
+    if (dailyStory.rewardEnergy) {
+      dailyRewardParts.push(
+        `${dailyStory.rewardEnergy > 0 ? '+' : ''}${dailyStory.rewardEnergy} Energy`
+      );
+    }
+    if (dailyStory.rewardAcademics) dailyRewardParts.push(`+${dailyStory.rewardAcademics} Academics`);
+    if (dailyStory.rewardSocial) dailyRewardParts.push(`+${dailyStory.rewardSocial} Social`);
+
+    return (
+      <div className="flex flex-col gap-2 pb-2 border-b border-slate-700/80">
+        {hasStoryQuestHere && activeQuest && (
+          <button
+            type="button"
+            disabled={Boolean(missionBlockedReason)}
+            onClick={() => onTriggerActiveMission(landmark)}
+            className="text-left p-3.5 border-2 bg-amber-950/65 hover:bg-amber-900/75 border-amber-400 text-white cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed shadow-[0_0_16px_rgba(251,191,36,0.18)]"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-pixel text-[10px] text-amber-300">
+                ★ ACTIVE STORY MISSION · {activeQuest.chapterLabel.toUpperCase()}
+              </span>
+              <span className="font-pixel text-[10px] text-amber-200 shrink-0">
+                STEP {progress.storyIndex + 1}/{STORY_QUESTS.length}
+              </span>
+            </div>
+            <div className="font-semibold text-sm sm:text-base text-white mt-0.5">
+              {activeQuest.promptVerb} — {activeQuest.title}
+            </div>
+            <div className="text-xs text-amber-100/90 mt-0.5 leading-snug">
+              {missionBlockedReason ?? activeQuest.objectiveText}
+            </div>
+          </button>
+        )}
+
+        {hasHustleDropHere && progress.activeHustle && (
+          <button
+            type="button"
+            onClick={() => onCompleteSideHustle(landmark)}
+            className="text-left p-3.5 border-2 bg-cyan-950/65 hover:bg-cyan-900/75 border-cyan-400 text-white cursor-pointer"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-pixel text-[10px] text-cyan-300">
+                ★ SIDE HUSTLE DELIVERY READY
+              </span>
+              <span className="font-mono-num text-sm font-bold text-amber-300 shrink-0">
+                +₱{progress.activeHustle.payPhp}
+              </span>
+            </div>
+            <div className="font-semibold text-sm text-white mt-0.5">
+              Hand Over “{progress.activeHustle.cargoLabel}” ({progress.activeHustle.title})
+            </div>
+            <div className="text-xs font-mono-num text-cyan-200 mt-0.5">
+              Completes active delivery without blocking station functions!
+            </div>
+          </button>
+        )}
+
+        {hasDailyStoryHere && (
+          <button
+            type="button"
+            onClick={() => onCompleteDailyStory(landmark)}
+            className="text-left p-3.5 border-2 bg-emerald-950/60 hover:bg-emerald-900/70 border-emerald-400 text-white cursor-pointer"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-pixel text-[10px] text-emerald-300">
+                ★ DAY {progress.day} UNIQUE STORY · {dailyStory.title.toUpperCase()}
+              </span>
+              <span className="font-mono-num text-[11px] font-bold text-emerald-200 shrink-0">
+                {dailyRewardParts.join(' · ')}
+              </span>
+            </div>
+            <div className="font-semibold text-sm text-white mt-0.5">
+              {dailyStory.actionLabel}
+            </div>
+            <div className="text-xs text-emerald-100/90 mt-0.5 leading-snug">
+              {dailyStory.headline}
+            </div>
+          </button>
+        )}
+      </div>
+    );
+  };
 
   // Interactive Classroom / Exam Quiz Card (Genuine Learning — NOT a choose-your-own-adventure popup!)
   if (interaction.type === 'quiz') {
@@ -251,6 +382,8 @@ export const LocationAndEventModal: React.FC<LocationAndEventModalProps> = ({
               </span>
             </div>
           </div>
+
+          {renderPriorityBanners(ubelt)}
 
           <div className="flex flex-col gap-2.5">
             {zone.actionKind === 'classroom' && (
@@ -464,6 +597,8 @@ export const LocationAndEventModal: React.FC<LocationAndEventModalProps> = ({
               </span>
             </div>
           </div>
+
+          {renderPriorityBanners(landmark)}
 
           <div className="flex flex-col gap-2.5">
             {zone.actionKind === 'dorm_sleep' && (
@@ -765,6 +900,8 @@ export const LocationAndEventModal: React.FC<LocationAndEventModalProps> = ({
             Mini-Games: <span className="text-fuchsia-300 font-bold">{progress.dailyCaps.minigamesPlayed}/{DAILY_LIMITS.minigames}</span>
           </div>
         </div>
+
+        {renderPriorityBanners(landmark)}
 
         <div className="flex flex-col gap-2.5">
           {/* Separate 3D Interior Entry */}

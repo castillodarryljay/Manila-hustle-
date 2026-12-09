@@ -383,7 +383,7 @@ export function buildSchoolCampus3D(
   guardGlass.position.set(gx, 2.0, gz);
   guardGroup.add(guardGlass);
   const guardRoof = new THREE.Mesh(new THREE.BoxGeometry(5.8, 0.45, 5.8), corniceRoofMat);
-  guardRoof.position.set(gx, 3.05, gz);
+  guardRoof.position.set(gx, 3.025, gz);
   guardGroup.add(guardRoof);
   // Yellow security barrier arm extending slightly into driveway
   const barrierArm = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.18, 0.18), goldMat);
@@ -395,17 +395,18 @@ export function buildSchoolCampus3D(
   // COVERED PHILIPPINE UNIVERSITY COLONNADE BREEZEWAYS (PILLARS + VERANDA EAVES)
   // =========================================================================
   const colPositions: Array<[number, number]> = [];
-  // North Administration Building Front Colonnade along z = 13.8 * TILE_M
-  for (let tx = 13; tx <= 42; tx += 3) {
-    colPositions.push([tx * TILE_M, 13.7 * TILE_M]);
+  // North Administration Building Front Colonnade along z = 13.75 * TILE_M (aligned flush under northEave!)
+  const northColXs = [13.75, 16.5, 19.5, 22.5, 24.5, 26.5, 29.5, 31.5, 33.5, 36.5, 39.5, 42.25];
+  for (const tx of northColXs) {
+    colPositions.push([tx * TILE_M, 13.75 * TILE_M]);
   }
-  // West Academic Hall Covered Breezeway Colonnade along x = 13.8 * TILE_M
-  for (let ty = 16; ty <= 37; ty += 3) {
-    colPositions.push([13.7 * TILE_M, ty * TILE_M]);
+  // West Academic Hall Covered Breezeway Colonnade along x = 13.75 * TILE_M
+  for (let ty = 16.5; ty <= 37.5; ty += 3) {
+    colPositions.push([13.75 * TILE_M, ty * TILE_M]);
   }
-  // East Canteen & Walkway Colonnade along x = 42.3 * TILE_M
-  for (let ty = 16; ty <= 37; ty += 3) {
-    colPositions.push([42.3 * TILE_M, ty * TILE_M]);
+  // East Canteen & Walkway Colonnade along x = 42.25 * TILE_M
+  for (let ty = 16.5; ty <= 37.5; ty += 3) {
+    colPositions.push([42.25 * TILE_M, ty * TILE_M]);
   }
 
   const colGeo = new THREE.CylinderGeometry(0.32, 0.38, 4.4, 8);
@@ -421,47 +422,84 @@ export function buildSchoolCampus3D(
   colInst.instanceMatrix.needsUpdate = true;
   root.add(colInst);
 
-  // Shaded Crimson Breezeway Eave Beams (high at y = 4.6m so camera sightlines stay open!)
-  const northEave = new THREE.Mesh(new THREE.BoxGeometry(31 * TILE_M, 0.42, 2.2 * TILE_M), corniceRoofMat);
-  northEave.position.set(28 * TILE_M, 4.6, 12.9 * TILE_M);
+  // Shaded Crimson Breezeway Eave Beams (exact tile-aligned soffit at y = 4.40m, top at y = 4.84m, zero corner overlap!)
+  const northEave = new THREE.Mesh(new THREE.BoxGeometry(32 * TILE_M, 0.44, 2.0 * TILE_M), corniceRoofMat);
+  northEave.position.set(28.0 * TILE_M, 4.62, 13.0 * TILE_M);
   root.add(northEave);
 
-  const westEave = new THREE.Mesh(new THREE.BoxGeometry(2.2 * TILE_M, 0.42, 25 * TILE_M), corniceRoofMat);
-  westEave.position.set(12.9 * TILE_M, 4.6, 26 * TILE_M);
+  const westEave = new THREE.Mesh(new THREE.BoxGeometry(2.0 * TILE_M, 0.44, 24 * TILE_M), corniceRoofMat);
+  westEave.position.set(13.0 * TILE_M, 4.62, 26.0 * TILE_M);
   root.add(westEave);
 
-  const eastEave = new THREE.Mesh(new THREE.BoxGeometry(2.2 * TILE_M, 0.42, 25 * TILE_M), corniceRoofMat);
-  eastEave.position.set(43.1 * TILE_M, 4.6, 26 * TILE_M);
+  const eastEave = new THREE.Mesh(new THREE.BoxGeometry(2.0 * TILE_M, 0.44, 24 * TILE_M), corniceRoofMat);
+  eastEave.position.set(43.0 * TILE_M, 4.62, 26.0 * TILE_M);
   root.add(eastEave);
 
   // =========================================================================
   // GRAND NORTH ADMINISTRATION BUILDING CLASSICAL PEDIMENT & FACADE SIGNAGE
   // =========================================================================
   const pedimentGroup = new THREE.Group();
-  const centerX = 28 * TILE_M;
-  // Grand 2nd-story facade pediment above the Central Atrium (x = 23..33, z = 11.8 * TILE_M)
-  const porticoHeader = new THREE.Mesh(new THREE.BoxGeometry(32, 2.8, 2.0), creamStuccoMat);
-  porticoHeader.position.set(centerX, 6.2, 12.1 * TILE_M);
+  const centerX = 28.0 * TILE_M;
+  const porticoZ = 12.8 * TILE_M; // Spans z = 11.6..14.0 * TILE_M (flush on North wall & colonnade!)
+  const porticoW = 30.6;
+  const porticoD = 2.4 * TILE_M; // 7.2m
+
+  // Classical entablature frieze resting flush on northEave top (y = 4.84m -> 7.14m)
+  const porticoHeader = new THREE.Mesh(new THREE.BoxGeometry(porticoW, 2.3, porticoD), creamStuccoMat);
+  porticoHeader.position.set(centerX, 5.99, porticoZ);
   pedimentGroup.add(porticoHeader);
-  const porticoRoof = new THREE.Mesh(new THREE.ConeGeometry(18.5, 3.8, 4), corniceRoofMat);
-  porticoRoof.rotation.y = Math.PI / 4;
-  porticoRoof.scale.set(1.25, 1, 0.35);
-  porticoRoof.position.set(centerX, 9.4, 11.5 * TILE_M);
+
+  // Stepped classical cornice ledge (y = 7.14m -> 7.52m)
+  const porticoCornice = new THREE.Mesh(
+    new THREE.BoxGeometry(porticoW + 1.2, 0.38, porticoD + 0.6),
+    whiteColumnMat
+  );
+  porticoCornice.position.set(centerX, 7.33, porticoZ);
+  pedimentGroup.add(porticoCornice);
+
+  // True Axis-Aligned Neoclassical Triangular Gable Pediment Roof (zero shear, flush at y = 7.52m!)
+  const gableShape = new THREE.Shape();
+  gableShape.moveTo(-16.2, 0);
+  gableShape.lineTo(0, 4.1);
+  gableShape.lineTo(16.2, 0);
+  gableShape.closePath();
+  const gableDepth = porticoD + 1.0;
+  const gableGeo = new THREE.ExtrudeGeometry(gableShape, {
+    depth: gableDepth,
+    bevelEnabled: false,
+  });
+  gableGeo.translate(0, 0, -gableDepth * 0.5);
+  const porticoRoof = new THREE.Mesh(gableGeo, corniceRoofMat);
+  porticoRoof.position.set(centerX, 7.52, porticoZ);
+  porticoRoof.castShadow = !isSoftwareGl;
   pedimentGroup.add(porticoRoof);
-  const mainSeal = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.3, 0.3, 12), goldMat);
+
+  // Cream Stucco Front Tympanum Inset on the South (Courtyard-facing) side of the Gable
+  const tympanumShape = new THREE.Shape();
+  tympanumShape.moveTo(-14.2, 0.22);
+  tympanumShape.lineTo(0, 3.3);
+  tympanumShape.lineTo(14.2, 0.22);
+  tympanumShape.closePath();
+  const tympanumGeo = new THREE.ShapeGeometry(tympanumShape);
+  const tympanum = new THREE.Mesh(tympanumGeo, creamStuccoMat);
+  tympanum.position.set(centerX, 7.52, porticoZ + gableDepth * 0.5 + 0.04);
+  pedimentGroup.add(tympanum);
+
+  // Golden University Seal Emblem centered cleanly on the front frieze face
+  const mainSeal = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.05, 0.24, 16), goldMat);
   mainSeal.rotation.x = Math.PI / 2;
-  mainSeal.position.set(centerX, 6.4, 12.5 * TILE_M);
+  mainSeal.position.set(centerX, 6.0, porticoZ + porticoD * 0.5 + 0.12);
   pedimentGroup.add(mainSeal);
 
-  // Registrar & Library Wing Overhead Header Plaques
-  const regSign = new THREE.Mesh(new THREE.BoxGeometry(11.0, 0.95, 0.45), goldMat);
-  regSign.position.set(15.5 * TILE_M, 4.6, 11.6 * TILE_M);
+  // Registrar & Library Wing Overhead Header Plaques mounted flush on the courtyard-facing North eave
+  const regSign = new THREE.Mesh(new THREE.BoxGeometry(10.5, 0.72, 0.24), goldMat);
+  regSign.position.set(17.5 * TILE_M, 4.62, 14.0 * TILE_M + 0.14);
   pedimentGroup.add(regSign);
   const libSign = new THREE.Mesh(
-    new THREE.BoxGeometry(11.0, 0.95, 0.45),
+    new THREE.BoxGeometry(10.5, 0.72, 0.24),
     new THREE.MeshStandardMaterial({ color: '#7c3aed', roughness: 0.45 })
   );
-  libSign.position.set(40.5 * TILE_M, 4.6, 11.6 * TILE_M);
+  libSign.position.set(38.5 * TILE_M, 4.62, 14.0 * TILE_M + 0.14);
   pedimentGroup.add(libSign);
   root.add(pedimentGroup);
 

@@ -311,6 +311,19 @@ export interface WorldBulletin {
   energyDelta?: number;
 }
 
+export interface DailyStoryEntry {
+  day: number;
+  title: string;
+  headline: string;
+  targetLandmarkId: string;
+  actionLabel: string;
+  rewardCash?: number;
+  rewardEnergy?: number;
+  rewardAcademics?: number;
+  rewardSocial?: number;
+  completeToast: string;
+}
+
 export interface DailyCapsState {
   day: number;
   classesAttended: number;
@@ -322,6 +335,8 @@ export interface DailyCapsState {
   libraryStudiedToday: boolean;
   unwoundToday: boolean;
   sleptToday: boolean;
+  midnightJeepUsedToday: boolean;
+  dailyStoryCompletedToday: boolean;
 }
 
 export interface StudentProgressState {
@@ -416,6 +431,20 @@ export interface LrtTrainEntity {
   speed: number;
 }
 
+export interface MidnightEasterEggState {
+  active: boolean;
+  phase: 'idle' | 'wiggling' | 'vanished';
+  wiggleTimer: number;
+  wiggleElapsed: number;
+  jeepX: number;
+  jeepY: number;
+  jeepAngle: number;
+  roll: number;
+  bounceY: number;
+  npc: NpcEntity;
+  announcedDay: number;
+}
+
 export interface HudSnapshot {
   activeMap: ActiveMapId;
   activeInteriorName: string | null;
@@ -460,6 +489,11 @@ export interface HudSnapshot {
   tuitionPaid: number;
   tuitionRequired: number;
   urgentDeadline: string | null;
+  midnightEggActive: boolean;
+  midnightEggWiggleRemaining: number;
+  dailyStoryTitle: string;
+  dailyStoryTargetName: string;
+  dailyStoryCompleted: boolean;
 }
 
 export interface EndRunSnapshot {

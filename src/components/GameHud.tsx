@@ -152,13 +152,24 @@ export const GameHud: React.FC<GameHudProps> = ({
             </div>
           </div>
 
-          {/* Active Progressive Quest & Optional Active Side-Hustle */}
+          {/* Active Progressive Quest, Daily Unique Story & Optional Active Side-Hustle */}
           <div className="mt-1.5 sm:mt-2 pt-1 sm:pt-1.5 border-t border-slate-700/90 text-[10px] sm:text-[11px] leading-tight space-y-1">
             <div>
               <div className="text-amber-300 font-pixel truncate">
                 Q{hud.questStepNumber}/{hud.totalQuestSteps} · {hud.missionTargetName} · {Math.round(hud.missionDistanceM)}m
               </div>
               <div className="text-slate-200 truncate mt-0.5">{hud.missionTitle}</div>
+            </div>
+            <div className="pt-1 border-t border-slate-800/90 text-[9.5px] sm:text-[10px] truncate">
+              <span className={hud.dailyStoryCompleted ? 'text-emerald-400 font-pixel' : 'text-emerald-300 font-pixel'}>
+                DAY {hud.day}:
+              </span>{' '}
+              <span className={hud.dailyStoryCompleted ? 'text-slate-400 line-through' : 'text-emerald-100'}>
+                {hud.dailyStoryTitle}
+              </span>
+              {!hud.dailyStoryCompleted && (
+                <span className="text-slate-400"> · {hud.dailyStoryTargetName}</span>
+              )}
             </div>
             {hud.activeHustleTargetName && (
               <div className="pt-1 border-t border-slate-800 text-cyan-300 font-pixel truncate">
@@ -325,8 +336,13 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       </div>
 
-      {/* CENTER-TOP TOAST / FLOOD WARNING (brief non-blocking strip) */}
+      {/* CENTER-TOP TOAST / FLOOD WARNING / LATE-NIGHT RIDE BANNER */}
       <div className="flex flex-col items-center gap-1.5 pointer-events-none my-auto">
+        {hud.midnightEggWiggleRemaining > 0 && (
+          <div className="pixel-panel border-pink-400 px-4 py-2 text-xs sm:text-sm font-pixel text-pink-200 shadow-[0_0_20px_rgba(236,72,153,0.45)]">
+            ♪ LATE-NIGHT RIDE · {Math.ceil(hud.midnightEggWiggleRemaining)}s ♪
+          </div>
+        )}
         {hud.floodWarning && (
           <div className="pixel-panel-warm px-3 py-1 text-xs font-pixel text-amber-200">
             BAHA ALERT · Flooded Road Slowdown

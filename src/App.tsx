@@ -18,16 +18,20 @@ import {
 } from './game/types';
 import {
   academicsToGwa,
+  acceptMidnightJeepQuest,
   advanceGameTime,
   applyLandmarkMiniGameResult,
   applyTransitRide,
   attendClassWithQuiz,
   buildEndRunSnapshot,
+  canAcceptMidnightJeepQuest,
   canAttendClass,
   canPlayLandmarkMiniGame,
   clamp,
   completeActiveSideHustle,
   completeCurrentQuestStep,
+  completeDailyUniqueStory,
+  completeMidnightJeepQuest,
   congestionToLabel,
   createInitialProgress,
   DEFAULT_CUSTOMIZATION,
@@ -73,6 +77,7 @@ import {
 } from './game/settings';
 import {
   getCourseMeta,
+  getDailyStoryForDay,
   getNextQuizQuestion,
   STORY_QUESTS,
   WORLD_BULLETINS,
@@ -85,7 +90,10 @@ import {
   exitPlayerVehicle,
   exitSchoolMap,
   InputState,
+  MIDNIGHT_JEEP_NPC_ID,
+  MIDNIGHT_LUNA_POS,
   spawnParticle,
+  startMidnightJeepWiggle,
   stepWorldSimulation,
   WorldSimulation,
 } from './game/worldEngine';
@@ -155,6 +163,9 @@ function buildHudSnapshot(
 
   const cal = getPhCalendarInfo(progress.day, progress.hour, progress.profile.course);
 
+  const dailyStory = getDailyStoryForDay(progress.day);
+  const dailyStoryLm = getLandmarkById(dailyStory.targetLandmarkId);
+
   let interactPrompt: string | null = null;
   if (inSchool) {
     if (world.nearbySchoolZone) {
@@ -169,15 +180,8 @@ function buildHudSnapshot(
   } else if (inInterior) {
     if (world.nearbyInteriorZone) {
       const iz = world.nearbyInteriorZone;
-      const isHustleDropHere =
-        progress.activeHustle &&
-        progress.activeHustle.dropoffLandmarkId === world.activeInteriorId &&
-        iz.actionKind !== 'exit_door' &&
-        iz.actionKind !== 'wardrobe';
       if (iz.actionKind === 'exit_door') {
         interactPrompt = `Exit ${activeInteriorDef?.shortName ?? 'Building'}`;
-      } else if (isHustleDropHere) {
-        interactPrompt = `Deliver ${progress.activeHustle!.cargoLabel} (+₱${progress.activeHustle!.payPhp})`;
       } else {
         interactPrompt = `Use ${iz.shortName}`;
       }
@@ -191,8 +195,11 @@ function buildHudSnapshot(
       progress.activeHustle &&
       progress.activeHustle.dropoffLandmarkId === world.nearbyLandmark.id;
     const isQuestHere = quest && quest.targetLandmarkId === world.nearbyLandmark.id;
+    const isDailyHere =
+      !progress.dailyCaps.dailyStoryCompletedToday &&
+      dailyStory.targetLandmarkId === world.nearbyLandmark.id;
 
-    if (isHustleDropHere) {
+    if (isHustleDropHere && !isQuestHere && !isDailyHere) {
       interactPrompt = `Deliver ${progress.activeHustle!.cargoLabel} (+₱${progress.activeHustle!.payPhp})`;
     } else if (world.nearbyLandmark.id === 'ubelt_campus') {
       interactPrompt = isQuestHere
@@ -263,6 +270,12 @@ function buildHudSnapshot(
     tuitionPaid: progress.tuitionPaid,
     tuitionRequired: progress.tuitionRequired,
     urgentDeadline: getUrgentDeadlineLabel(progress),
+    midnightEggActive: world.midnightEgg.active,
+    midnightEggWiggleRemaining:
+      world.midnightEgg.phase === 'wiggling' ? world.midnightEgg.wiggleTimer : 0,
+    dailyStoryTitle: dailyStory.title,
+    dailyStoryTargetName: dailyStoryLm.shortName,
+    dailyStoryCompleted: progress.dailyCaps.dailyStoryCompletedToday,
   };
 }
 
@@ -298,9 +311,20 @@ export default function App() {
   const [savedRun, setSavedRun] = useState<StudentProgressState | null>(() =>
     loadProgressFromStorage()
   );
-  const [progress, setProgress] = useState<StudentProgressState>(() =>
-    createInitialProgress(DEFAULT_CUSTOMIZATION)
-  );
+  const [progress, setProgress] = useState<StudentProgressState>(() => {
+    const base = createInitialProgress(DEFAULT_CUSTOMIZATION);
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const hourParam = params.get('hour');
+      if (hourParam !== null) {
+        const parsedHour = Number(hourParam);
+        if (!Number.isNaN(parsedHour)) {
+          base.hour = clamp(parsedHour, 0, 23.99);
+        }
+      }
+    }
+    return base;
+  });
   const [settings, setSettings] = useState<GameSettings>(() => loadSettingsFromStorage());
   const [settingsOpenOnTitle, setSettingsOpenOnTitle] = useState(false);
   const [transitionFading, setTransitionFading] = useState(false);
@@ -313,7 +337,27 @@ export default function App() {
   // Isolated refs so the 3D WebGL loop NEVER causes React teardown
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const minimapCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const worldRef = useRef<WorldSimulation>(createInitialWorld());
+  const worldRef = useRef<WorldSimulation>(
+    (() => {
+      const w = createInitialWorld();
+      if (typeof window !== 'undefined') {
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('autostart') === '1') {
+          if (params.get('map') === 'school') {
+            enterSchoolMap(w);
+          } else if (params.get('near_luna') === '1') {
+            w.player.x = MIDNIGHT_LUNA_POS.x - 24;
+            w.player.y = MIDNIGHT_LUNA_POS.y + 10;
+            w.player.facingX = 0.85;
+            w.player.facingY = -0.5;
+            w.cameraX = w.player.x;
+            w.cameraY = w.player.y;
+          }
+        }
+      }
+      return w;
+    })()
+  );
   const scene3dRef = useRef<Manila3DScene | null>(null);
   const minimapRef = useRef<MinimapRenderer | null>(null);
   const progressRef = useRef<StudentProgressState>(progress);
@@ -601,118 +645,143 @@ export default function App() {
     [clearInputs]
   );
 
-  // Separate 3D School Campus Interior Room Interaction Handler!
+  // Cleanly Separated Active Story Mission Executor (NEVER overlaps with normal room/station functions!)
+  const handleTriggerActiveMission = useCallback(
+    (lm: Landmark) => {
+      const cur = progressRef.current;
+      const activeQuest = STORY_QUESTS[cur.storyIndex];
+      if (!activeQuest || activeQuest.targetLandmarkId !== lm.id) return;
+
+      if (activeQuest.requiredCash && cur.cash < activeQuest.requiredCash) {
+        audioEngine.playAlert();
+        showToast(
+          `Need ₱${activeQuest.requiredCash} cash for "${activeQuest.title}". Complete a Side Hustle first!`
+        );
+        return;
+      }
+
+      const isFinalDefense = cur.storyIndex === STORY_QUESTS.length - 1;
+      if (isFinalDefense && cur.tuitionPaid < cur.tuitionRequired) {
+        const left = cur.tuitionRequired - cur.tuitionPaid;
+        audioEngine.playAlert();
+        showToast(
+          `Registrar Hold: Walk to the Registrar to clear ₱${left} Tuition before Final Defense!`
+        );
+        return;
+      }
+      if (isFinalDefense) {
+        const course = getCourseMeta(cur.profile.course);
+        const currentGwa = academicsToGwa(cur.academics);
+        if (currentGwa > course.gwaRetentionMax) {
+          audioEngine.playAlert();
+          showToast(
+            `Academic Hold: Attend classes or study at the Library to improve GWA (${currentGwa.toFixed(2)}) to ≤ ${course.gwaRetentionMax.toFixed(2)}!`
+          );
+          return;
+        }
+      }
+
+      if (activeQuest.actionType === 'study_quiz') {
+        const preferGeneral = activeQuest.id === 'q03_cet_exam';
+        const question = getNextQuizQuestion(
+          cur.profile.course,
+          cur.quizCursor,
+          preferGeneral
+        );
+        audioEngine.playClick();
+        setActiveInteraction({
+          type: 'quiz',
+          landmark: lm,
+          question,
+          mode: 'quest_exam',
+          title: activeQuest.title,
+        });
+        setActiveModal('quiz');
+        return;
+      }
+
+      if (activeQuest.miniGameId) {
+        audioEngine.playClick();
+        setActiveInteraction(null);
+        setActiveMiniGame({
+          miniGameId: activeQuest.miniGameId,
+          landmark: lm,
+          mode: 'quest',
+          title: activeQuest.title,
+          seed: cur.day * 31 + cur.storyIndex * 7 + cur.jobsWorked,
+        });
+        setActiveModal('minigame');
+        return;
+      }
+
+      const next = completeCurrentQuestStep(cur, lm.id);
+      audioEngine.playCashChime();
+      spawnCelebrationBurst(worldRef.current, '#facc15');
+      saveProgressToStorage(next);
+      setSavedRun(next);
+      setActiveModal('none');
+      setActiveInteraction(null);
+      commitProgress(next, true, true);
+    },
+    [commitProgress, showToast]
+  );
+
+  const handleCompleteSideHustleAtLandmark = useCallback(
+    (lm: Landmark) => {
+      const cur = progressRef.current;
+      if (!cur.activeHustle || cur.activeHustle.dropoffLandmarkId !== lm.id) return;
+      const next = completeActiveSideHustle(cur, lm.id);
+      audioEngine.playCashChime();
+      spawnCelebrationBurst(worldRef.current, '#22d3ee');
+      saveProgressToStorage(next);
+      setSavedRun(next);
+      setActiveModal('none');
+      setActiveInteraction(null);
+      commitProgress(next, true, true);
+    },
+    [commitProgress]
+  );
+
+  const handleCompleteDailyStory = useCallback(
+    (lm: Landmark) => {
+      const cur = progressRef.current;
+      const next = completeDailyUniqueStory(cur, lm.id);
+      audioEngine.playCashChime();
+      spawnCelebrationBurst(worldRef.current, '#34d399');
+      saveProgressToStorage(next);
+      setSavedRun(next);
+      setActiveModal('none');
+      setActiveInteraction(null);
+      commitProgress(next, true, true);
+    },
+    [commitProgress]
+  );
+
+  // Separate 3D School Campus Interior Room Interaction Handler (Zero Mission Hijack / Zero Overlap!)
   const handleInteractSchoolZone = useCallback(
     (zone: SchoolZone) => {
       clearInputs();
       const cur = progressRef.current;
-      const ubelt = getLandmarkById('ubelt_campus');
 
       if (zone.actionKind === 'exit_gate') {
         triggerMapFade();
         exitSchoolMap(worldRef.current);
+        refreshMinimapNow();
         audioEngine.playClick();
         setHud(buildHudSnapshot(worldRef.current, cur, cameraModeRef.current));
         showToast('Stepped out of U-Belt State University back onto España Blvd.');
         return;
       }
 
-      // Check if active progressive story quest targets U-Belt Campus and matches this interior room!
-      const activeQuest = STORY_QUESTS[cur.storyIndex];
-      if (activeQuest && activeQuest.targetLandmarkId === 'ubelt_campus') {
-        const isMiniGameQuest = Boolean(activeQuest.miniGameId);
-        const isClassroomQuest = !isMiniGameQuest && activeQuest.actionType === 'study_quiz';
-
-        if (
-          (zone.actionKind === 'classroom' && isClassroomQuest) ||
-          (zone.actionKind === 'registrar' && isMiniGameQuest) ||
-          (!isClassroomQuest && !isMiniGameQuest)
-        ) {
-          if (activeQuest.requiredCash && cur.cash < activeQuest.requiredCash) {
-            audioEngine.playAlert();
-            showToast(
-              `Need ₱${activeQuest.requiredCash} cash for "${activeQuest.title}". Complete a Side Hustle first!`
-            );
-            setActiveInteraction({ type: 'school_zone', zone });
-            setActiveModal('landmark');
-            return;
-          }
-
-          const isFinalDefense = cur.storyIndex === STORY_QUESTS.length - 1;
-          if (isFinalDefense && cur.tuitionPaid < cur.tuitionRequired) {
-            const left = cur.tuitionRequired - cur.tuitionPaid;
-            audioEngine.playAlert();
-            showToast(
-              `Registrar Hold: Walk to the Registrar (North-West) to clear ₱${left} Tuition before Final Defense!`
-            );
-            setActiveInteraction({ type: 'school_zone', zone });
-            setActiveModal('landmark');
-            return;
-          }
-          if (isFinalDefense) {
-            const course = getCourseMeta(cur.profile.course);
-            const currentGwa = academicsToGwa(cur.academics);
-            if (currentGwa > course.gwaRetentionMax) {
-              audioEngine.playAlert();
-              showToast(
-                `Academic Hold: Attend classes in Room 201 or study at the Library to improve GWA (${currentGwa.toFixed(2)}) to ≤ ${course.gwaRetentionMax.toFixed(2)}!`
-              );
-              setActiveInteraction({ type: 'school_zone', zone });
-              setActiveModal('landmark');
-              return;
-            }
-          }
-
-          if (activeQuest.actionType === 'study_quiz') {
-            const preferGeneral = activeQuest.id === 'q03_cet_exam';
-            const question = getNextQuizQuestion(
-              cur.profile.course,
-              cur.quizCursor,
-              preferGeneral
-            );
-            audioEngine.playClick();
-            setActiveInteraction({
-              type: 'quiz',
-              landmark: ubelt,
-              question,
-              mode: 'quest_exam',
-              title: activeQuest.title,
-            });
-            setActiveModal('quiz');
-            return;
-          }
-
-          if (activeQuest.miniGameId) {
-            audioEngine.playClick();
-            setActiveMiniGame({
-              miniGameId: activeQuest.miniGameId,
-              landmark: ubelt,
-              mode: 'quest',
-              title: activeQuest.title,
-              seed: cur.day * 31 + cur.storyIndex * 7 + cur.jobsWorked,
-            });
-            setActiveModal('minigame');
-            return;
-          }
-
-          const next = completeCurrentQuestStep(cur, ubelt.id);
-          audioEngine.playCashChime();
-          spawnCelebrationBurst(worldRef.current, '#facc15');
-          saveProgressToStorage(next);
-          setSavedRun(next);
-          commitProgress(next, true, true);
-          return;
-        }
-      }
-
-      // Open tailored campus room panel (Room 201, Registrar, Library, or Canteen)
+      // Open tailored campus room panel with cleanly separated Priority Cards + Room Functions!
+      audioEngine.playClick();
       setActiveInteraction({ type: 'school_zone', zone });
       setActiveModal('landmark');
     },
-    [clearInputs, commitProgress, showToast, triggerMapFade]
+    [clearInputs, refreshMinimapNow, showToast, triggerMapFade]
   );
 
-  // Separate 3D Establishment Interior Station Interaction Handler (ALL 13 Non-School Establishments!)
+  // Separate 3D Establishment Interior Station Interaction Handler (Zero Mission Hijack / Zero Overlap!)
   const handleInteractInteriorZone = useCallback(
     (zone: InteriorZone) => {
       clearInputs();
@@ -725,6 +794,7 @@ export default function App() {
       if (zone.actionKind === 'exit_door') {
         triggerMapFade();
         exitEstablishmentMap(worldRef.current);
+        refreshMinimapNow();
         audioEngine.playClick();
         setHud(buildHudSnapshot(worldRef.current, cur, cameraModeRef.current));
         showToast(`Stepped out of ${interiorDef?.shortName ?? lm.shortName} back to Metro Manila.`);
@@ -738,92 +808,12 @@ export default function App() {
         return;
       }
 
-      // 3. Delivering an active cross-city Side Hustle inside the destination counter!
-      if (cur.activeHustle && cur.activeHustle.dropoffLandmarkId === lm.id) {
-        const next = completeActiveSideHustle(cur, lm.id);
-        audioEngine.playCashChime();
-        spawnCelebrationBurst(worldRef.current, '#22d3ee');
-        saveProgressToStorage(next);
-        setSavedRun(next);
-        commitProgress(next, true, true);
-        return;
-      }
-
-      // 4. Active Progressive Story Quest inside this establishment!
-      const activeQuest = STORY_QUESTS[cur.storyIndex];
-      if (activeQuest && activeQuest.targetLandmarkId === lm.id) {
-        const matchesStation =
-          activeQuest.actionType === 'sleep'
-            ? zone.actionKind === 'dorm_sleep'
-            : activeQuest.actionType === 'wakeup'
-            ? zone.actionKind === 'dorm_study' || zone.actionKind === 'dorm_sleep'
-            : activeQuest.actionType === 'study_quiz'
-            ? zone.actionKind === 'campus_class' || zone.actionKind === 'quest_hub'
-            : Boolean(activeQuest.miniGameId)
-            ? zone.actionKind === 'minigame' ||
-              zone.actionKind === 'eat_meal' ||
-              zone.actionKind === 'side_hustle' ||
-              zone.actionKind === 'quest_hub'
-            : true;
-
-        if (matchesStation) {
-          if (activeQuest.requiredCash && cur.cash < activeQuest.requiredCash) {
-            audioEngine.playAlert();
-            showToast(
-              `Need ₱${activeQuest.requiredCash} cash for "${activeQuest.title}". Complete a Side Hustle first!`
-            );
-            setActiveInteraction({ type: 'interior_zone', zone, landmark: lm });
-            setActiveModal('landmark');
-            return;
-          }
-
-          if (activeQuest.actionType === 'study_quiz') {
-            const preferGeneral = activeQuest.id === 'q03_cet_exam';
-            const question = getNextQuizQuestion(
-              cur.profile.course,
-              cur.quizCursor,
-              preferGeneral
-            );
-            audioEngine.playClick();
-            setActiveInteraction({
-              type: 'quiz',
-              landmark: lm,
-              question,
-              mode: 'quest_exam',
-              title: activeQuest.title,
-            });
-            setActiveModal('quiz');
-            return;
-          }
-
-          if (activeQuest.miniGameId) {
-            audioEngine.playClick();
-            setActiveMiniGame({
-              miniGameId: activeQuest.miniGameId,
-              landmark: lm,
-              mode: 'quest',
-              title: activeQuest.title,
-              seed: cur.day * 31 + cur.storyIndex * 7 + cur.jobsWorked,
-            });
-            setActiveModal('minigame');
-            return;
-          }
-
-          const next = completeCurrentQuestStep(cur, lm.id);
-          audioEngine.playCashChime();
-          spawnCelebrationBurst(worldRef.current, '#facc15');
-          saveProgressToStorage(next);
-          setSavedRun(next);
-          commitProgress(next, true, true);
-          return;
-        }
-      }
-
-      // 5. Open tailored establishment interior station modal
+      // 3. Open tailored establishment station modal with cleanly separated Priority Cards + Station Functions!
+      audioEngine.playClick();
       setActiveInteraction({ type: 'interior_zone', zone, landmark: lm });
       setActiveModal('landmark');
     },
-    [clearInputs, commitProgress, showToast, triggerMapFade]
+    [clearInputs, refreshMinimapNow, showToast, triggerMapFade]
   );
 
   // Direct GTA-style Open-World Landmark Interaction: Every Establishment Has a Dedicated 3D Interior Map!
@@ -831,9 +821,19 @@ export default function App() {
     (lm: Landmark) => {
       clearInputs();
       const cur = progressRef.current;
+      const activeQuest = STORY_QUESTS[cur.storyIndex];
+      const dailyStory = getDailyStoryForDay(cur.day);
+      const isQuestHere = Boolean(activeQuest && activeQuest.targetLandmarkId === lm.id);
+      const isDailyHere =
+        !cur.dailyCaps.dailyStoryCompletedToday && dailyStory.targetLandmarkId === lm.id;
 
-      // 1. Completing an active cross-city Side Hustle delivery directly on arrival!
-      if (cur.activeHustle && cur.activeHustle.dropoffLandmarkId === lm.id) {
+      // 1. Convenient instant street drop-off ONLY when no mission or daily story is waiting inside!
+      if (
+        cur.activeHustle &&
+        cur.activeHustle.dropoffLandmarkId === lm.id &&
+        !isQuestHere &&
+        !isDailyHere
+      ) {
         const next = completeActiveSideHustle(cur, lm.id);
         audioEngine.playCashChime();
         spawnCelebrationBurst(worldRef.current, '#22d3ee');
@@ -845,11 +845,11 @@ export default function App() {
 
       // 2. Entering U-Belt State University transitions directly into the separate 3D School Campus Map!
       if (lm.id === 'ubelt_campus') {
-        const activeQuest = STORY_QUESTS[cur.storyIndex];
         triggerMapFade();
         if (activeQuest && activeQuest.id === 'q02_commute_school') {
           const next = completeCurrentQuestStep(cur, lm.id);
           enterSchoolMap(worldRef.current);
+          refreshMinimapNow();
           audioEngine.playCashChime();
           spawnCelebrationBurst(worldRef.current, '#facc15');
           saveProgressToStorage(next);
@@ -858,7 +858,7 @@ export default function App() {
             {
               ...next,
               lastToast:
-                'Entered U-Belt State University! Walk West to Room 201 for your College Entrance Exam!',
+                'Entered U-Belt State University! Walk to any Campus Room to take your College Entrance Exam!',
             },
             true,
             true
@@ -867,14 +867,12 @@ export default function App() {
         }
 
         enterSchoolMap(worldRef.current);
+        refreshMinimapNow();
         audioEngine.playClick();
         saveProgressToStorage(cur);
         setHud(buildHudSnapshot(worldRef.current, cur, cameraModeRef.current));
-        if (activeQuest && activeQuest.targetLandmarkId === 'ubelt_campus') {
-          const roomHint = activeQuest.miniGameId
-            ? 'Registrar Office (North-West)'
-            : 'Room 201 Lecture Hall (West)';
-          showToast(`Entered U-Belt Campus! Walk to ${roomHint} for: ${activeQuest.title}`);
+        if (isQuestHere && activeQuest) {
+          showToast(`Entered U-Belt Campus! Visit any campus room for: ${activeQuest.title}`);
         } else {
           showToast(
             'Entered U-Belt State University — visit Room 201, Registrar, Library, or ₱55 Canteen!'
@@ -892,10 +890,13 @@ export default function App() {
         audioEngine.playClick();
         saveProgressToStorage(cur);
         setHud(buildHudSnapshot(worldRef.current, cur, cameraModeRef.current));
-        const activeQuest = STORY_QUESTS[cur.storyIndex];
-        if (activeQuest && activeQuest.targetLandmarkId === lm.id) {
+        if (isQuestHere && activeQuest) {
           showToast(
-            `Entered ${interiorDef.name}! Walk to the glowing Golden Quest Station for: ${activeQuest.title}`
+            `Entered ${interiorDef.name}! Walk to any station inside to run: ${activeQuest.title}`
+          );
+        } else if (isDailyHere) {
+          showToast(
+            `Entered ${interiorDef.name}! Day ${cur.day} Story available: ${dailyStory.title}`
           );
         } else {
           showToast(`Entered ${interiorDef.name} — ${interiorDef.subtitle}`);
@@ -907,7 +908,7 @@ export default function App() {
       setActiveInteraction({ type: 'landmark', landmark: lm });
       setActiveModal('landmark');
     },
-    [clearInputs, commitProgress, showToast, triggerMapFade]
+    [clearInputs, commitProgress, refreshMinimapNow, showToast, triggerMapFade]
   );
 
   // Non-blocking Live Manila Radio / Weather Bulletin (replaces old interrupting choice popups!)
@@ -937,12 +938,34 @@ export default function App() {
     commitProgress(next, true, true);
   }, [commitProgress]);
 
+  const handleAcceptMidnightJeep = useCallback(() => {
+    const cur = progressRef.current;
+    const check = canAcceptMidnightJeepQuest(cur);
+    if (!check.ok) {
+      showToast(check.reason ?? 'Cannot accept midnight ride right now.');
+      return;
+    }
+    const next = acceptMidnightJeepQuest(cur);
+    audioEngine.playEnterVehicle();
+    setActiveModal('none');
+    setActiveNpc(null);
+    clearInputs();
+    startMidnightJeepWiggle(worldRef.current);
+    commitProgress(next, true, true);
+  }, [clearInputs, commitProgress, showToast]);
+
+  const handleCompleteMidnightEgg = useCallback(() => {
+    const next = completeMidnightJeepQuest(progressRef.current);
+    commitProgress(next, true, true);
+  }, [commitProgress]);
+
   const callbacksRef = useRef({
     onInteractLandmark: handleInteractLandmark,
     onInteractNpc: handleInteractNpc,
     onInteractSchoolZone: handleInteractSchoolZone,
     onInteractInteriorZone: handleInteractInteriorZone,
     onTriggerWorldBulletin: handleTriggerWorldBulletin,
+    onCompleteMidnightEgg: handleCompleteMidnightEgg,
     commitProgress,
   });
   callbacksRef.current = {
@@ -951,6 +974,7 @@ export default function App() {
     onInteractSchoolZone: handleInteractSchoolZone,
     onInteractInteriorZone: handleInteractInteriorZone,
     onTriggerWorldBulletin: handleTriggerWorldBulletin,
+    onCompleteMidnightEgg: handleCompleteMidnightEgg,
     commitProgress,
   };
 
@@ -1034,11 +1058,12 @@ export default function App() {
         pendingInteractRef.current = false;
         pendingHornRef.current = false;
 
+        const simRawDt = Math.min(Math.max(rawDt, 0.008), 0.5);
         stepWorldSimulation(
           worldRef.current,
           progressRef.current,
           input,
-          dt,
+          simRawDt,
           isTitleTour,
           (lm) => callbacksRef.current.onInteractLandmark(lm),
           (hours) => {
@@ -1048,7 +1073,8 @@ export default function App() {
           () => callbacksRef.current.onTriggerWorldBulletin(),
           (npc) => callbacksRef.current.onInteractNpc(npc),
           (zone) => callbacksRef.current.onInteractSchoolZone(zone),
-          (iz) => callbacksRef.current.onInteractInteriorZone(iz)
+          (iz) => callbacksRef.current.onInteractInteriorZone(iz),
+          () => callbacksRef.current.onCompleteMidnightEgg()
         );
         needsRender = true;
       }
@@ -1204,7 +1230,13 @@ export default function App() {
         return;
       }
 
-      if (curModal === 'npc' && (e.code === 'KeyE' || e.code === 'Enter' || e.code === 'Space')) {
+      if (
+        curModal === 'npc' &&
+        (e.code === 'KeyE' || e.code === 'Enter' || e.code === 'Space')
+      ) {
+        if (worldRef.current.nearbyNpc?.id === MIDNIGHT_JEEP_NPC_ID) {
+          return;
+        }
         e.preventDefault();
         setActiveModal('none');
         setActiveNpc(null);
@@ -1742,6 +1774,9 @@ export default function App() {
           <LocationAndEventModal
             interaction={activeInteraction}
             progress={progress}
+            onTriggerActiveMission={handleTriggerActiveMission}
+            onCompleteSideHustle={handleCompleteSideHustleAtLandmark}
+            onCompleteDailyStory={handleCompleteDailyStory}
             onStartSideHustle={handleStartSideHustle}
             onStartMiniGame={handleStartMiniGameFromLandmark}
             onQuickLandmarkAction={handleQuickLandmarkAction}
@@ -1767,6 +1802,7 @@ export default function App() {
         <NpcDialogueModal
           npc={activeNpc}
           progress={progress}
+          onAcceptMidnightJeep={handleAcceptMidnightJeep}
           onClose={() => {
             setActiveModal('none');
             setActiveNpc(null);

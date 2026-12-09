@@ -2,6 +2,7 @@ import {
   ActiveMapId,
   Landmark,
   LrtTrainEntity,
+  MidnightEasterEggState,
   NpcEntity,
   PlayerEntity,
   RoadCorridorId,
@@ -40,8 +41,26 @@ import {
   InteriorZone,
   isInteriorPointSolid,
 } from './interiorMaps';
-import { computeMetroCongestion } from './simulation';
+import {
+  computeMetroCongestion,
+  isMidnightEasterEggWindow,
+  MIDNIGHT_JEEP_WIGGLE_SEC,
+} from './simulation';
 import { audioEngine } from './audio';
+
+export const MIDNIGHT_JEEP_NPC_ID = 'npc_midnight_luna';
+export const MIDNIGHT_JEEP_POS = {
+  x: 50.5 * TILE_SIZE,
+  y: 12.2 * TILE_SIZE,
+};
+export const MIDNIGHT_LUNA_POS = {
+  x: 50.5 * TILE_SIZE,
+  y: 13.2 * TILE_SIZE,
+};
+export const MIDNIGHT_EXIT_POS = {
+  x: 50.5 * TILE_SIZE,
+  y: 13.35 * TILE_SIZE,
+};
 
 export interface Particle {
   active: boolean;
@@ -94,6 +113,7 @@ export interface WorldSimulation {
   nearbyNpc: NpcEntity | null;
   nearbySchoolZone: SchoolZone | null;
   nearbyInteriorZone: InteriorZone | null;
+  midnightEgg: MidnightEasterEggState;
   timeAccumulatorSec: number;
   eventCooldownSec: number;
 }
@@ -463,10 +483,10 @@ function createManilaNpcs(): NpcEntity[] {
 export function createInitialWorld(): WorldSimulation {
   const vehicles: VehicleEntity[] = [];
 
-  // Parked starter Sarao Jeepney right outside Sampaloc Dorm on España Blvd!
-  vehicles.push(createVehicle('v_starter_jeep', 'jeepney', 65, 11, 'h', -1, 'espana', 0));
-  // Parked TODA Tricycle near U-Belt Campus entrance
-  vehicles.push(createVehicle('v_starter_trike', 'tricycle', 51, 15, 'h', 1, 'recto', 1));
+  // Parked starter Sarao Jeepney on España south curb lane (clear of moving AI lanes y=10,11!)
+  vehicles.push(createVehicle('v_starter_jeep', 'jeepney', 64, 12, 'h', -1, 'espana', 0));
+  // Parked TODA Tricycle on Recto south curb lane near U-Belt Campus (clear of moving AI lanes y=14,15!)
+  vehicles.push(createVehicle('v_starter_trike', 'tricycle', 51, 16, 'h', 1, 'recto', 1));
 
   // Dynamic AI traffic across Metro Manila's real corridors
   const trafficSpecs: Array<[VehicleKind, number, number, 'h' | 'v', 1 | -1, RoadCorridorId]> = [
@@ -561,9 +581,72 @@ export function createInitialWorld(): WorldSimulation {
     nearbyNpc: null,
     nearbySchoolZone: null,
     nearbyInteriorZone: null,
+    midnightEgg: {
+      active: false,
+      phase: 'idle',
+      wiggleTimer: 0,
+      wiggleElapsed: 0,
+      jeepX: MIDNIGHT_JEEP_POS.x,
+      jeepY: MIDNIGHT_JEEP_POS.y,
+      jeepAngle: Math.PI,
+      roll: 0,
+      bounceY: 0,
+      announcedDay: 0,
+      npc: {
+        id: MIDNIGHT_JEEP_NPC_ID,
+        name: 'Luna',
+        role: 'Late-Night Stranger',
+        x: MIDNIGHT_LUNA_POS.x,
+        y: MIDNIGHT_LUNA_POS.y,
+        homeX: MIDNIGHT_LUNA_POS.x,
+        homeY: MIDNIGHT_LUNA_POS.y,
+        facingX: 0,
+        facingY: 1,
+        walkDist: 0,
+        speed: 0,
+        patrolAxis: 'none',
+        patrolDir: 1,
+        patrolRange: 0,
+        pauseTimer: 0,
+        skinTone: '#f1c8a5',
+        hairColor: '#1e1b4b',
+        shirtColor: '#ec4899',
+        pantsColor: '#0f172a',
+        hasBackpack: false,
+        greeting:
+          'Late night na, Iskolar… still wide awake? Hop in my jeepney — let’s ditch the Manila stress for a quick midnight ride 😉',
+        tip: 'A mysterious neon jeepney spotted late at night.',
+      },
+    },
     timeAccumulatorSec: 0,
     eventCooldownSec: 145,
   };
+}
+
+/**
+ * Begins the 10-second side-to-side wiggling sequence inside the 11 PM hidden neon jeepney.
+ */
+export function startMidnightJeepWiggle(world: WorldSimulation): boolean {
+  if (world.activeMap !== 'manila') return false;
+  if (world.player.inVehicleId) {
+    exitPlayerVehicle(world);
+  }
+  world.midnightEgg.active = true;
+  world.midnightEgg.phase = 'wiggling';
+  world.midnightEgg.wiggleTimer = MIDNIGHT_JEEP_WIGGLE_SEC;
+  world.midnightEgg.wiggleElapsed = 0;
+  world.midnightEgg.roll = 0;
+  world.midnightEgg.bounceY = 0;
+
+  world.player.x = world.midnightEgg.jeepX;
+  world.player.y = world.midnightEgg.jeepY;
+  world.player.zHeight = 0;
+  world.player.vx = 0;
+  world.player.vy = 0;
+  world.player.vz = 0;
+  world.nearbyNpc = null;
+  world.nearbyVehicle = null;
+  return true;
 }
 
 /**
@@ -1067,7 +1150,9 @@ export function stepWorldSimulation(
   onTriggerDynamicEvent: () => void,
   onInteractNpc?: (npc: NpcEntity) => void,
   onInteractSchoolZone?: (zone: SchoolZone) => void,
-  onInteractInteriorZone?: (zone: InteriorZone, landmarkId: string) => void
+  onInteractInteriorZone?: (zone: InteriorZone, landmarkId: string) => void,
+  onCompleteMidnightEgg?: () => void,
+  onMidnightJeepSpawned?: () => void
 ): void {
   const dt = Math.min(rawDt, 0.05);
 
@@ -1390,60 +1475,46 @@ export function stepWorldSimulation(
     const flooded =
       (progress.weather === 'habagat_rain' || progress.weather === 'typhoon') &&
       isWorldPointFlooded(v.x, v.y);
-    const targetSpeed =
-      v.maxSpeed * (1 - corridorCong * 0.68) * (flooded ? 0.45 : 1) * 0.52;
+    const baseCruise =
+      v.maxSpeed * (1 - corridorCong * 0.45) * (flooded ? 0.55 : 1) * 0.58;
+    let targetSpeed = Math.max(36, baseCruise);
 
-    let blocked = false;
-    const lookDist = 48;
     const dxFwd = v.aiAxis === 'h' ? v.aiDir : 0;
     const dyFwd = v.aiAxis === 'v' ? v.aiDir : 0;
 
+    // Free-flowing NPC traffic: NEVER collide or deadlock with other NPC cars!
+    // Only match cruise speed gently if following another AI car in the exact same lane & direction.
     for (let j = 0; j < world.vehicles.length; j++) {
       if (i === j) continue;
       const other = world.vehicles[j];
+      if (other.parkedByPlayer || other.isPlayerDriven) continue;
+      if (other.aiAxis !== v.aiAxis || other.aiDir !== v.aiDir) continue;
       const rx = other.x - v.x;
       const ry = other.y - v.y;
       const proj = rx * dxFwd + ry * dyFwd;
       const perp = Math.abs(rx * -dyFwd + ry * dxFwd);
-      if (proj > 0 && proj < lookDist && perp < 24) {
-        blocked = true;
-        break;
+      if (proj > 0 && proj < 54 && perp < 14) {
+        targetSpeed = Math.min(targetSpeed, Math.max(28, other.speed * 0.94));
       }
     }
 
-    if (!blocked && !world.player.inVehicleId) {
+    // Gently yield ONLY if the player is standing directly on foot in this lane (never freeze forever!)
+    let playerOnFootAhead = false;
+    if (!world.player.inVehicleId && world.midnightEgg.phase !== 'wiggling') {
       const rx = world.player.x - v.x;
       const ry = world.player.y - v.y;
       const proj = rx * dxFwd + ry * dyFwd;
       const perp = Math.abs(rx * -dyFwd + ry * dxFwd);
-      if (proj > 0 && proj < 40 && perp < 19) {
-        blocked = true;
+      if (proj > 4 && proj < 30 && perp < 13) {
+        playerOnFootAhead = true;
       }
     }
 
-    if (!blocked) {
-      for (let nIdx = 0; nIdx < world.npcs.length; nIdx++) {
-        const npc = world.npcs[nIdx];
-        const rx = npc.x - v.x;
-        const ry = npc.y - v.y;
-        const proj = rx * dxFwd + ry * dyFwd;
-        const perp = Math.abs(rx * -dyFwd + ry * dxFwd);
-        if (proj > 0 && proj < 36 && perp < 18) {
-          blocked = true;
-          break;
-        }
-      }
-    }
-
-    if (blocked) {
-      v.speed = Math.max(0, v.speed - 260 * dt);
-      v.pitch = Math.min(0.06, v.pitch + 0.35 * dt);
-      v.honkCooldown -= dt;
-      if (v.honkCooldown <= 0 && !isTitleTour) {
-        v.honkCooldown = 4.5 + Math.random() * 4;
-      }
+    if (playerOnFootAhead) {
+      v.speed = Math.max(0, v.speed - 280 * dt);
+      v.pitch = Math.min(0.05, v.pitch + 0.3 * dt);
     } else {
-      v.speed += (targetSpeed - v.speed) * Math.min(1, dt * 3);
+      v.speed += (targetSpeed - v.speed) * Math.min(1, dt * 3.8);
     }
 
     v.wheelSpin += v.speed * dt * 0.14;
@@ -1459,6 +1530,8 @@ export function stepWorldSimulation(
       nextTy > MAP_ROWS - 5 ||
       !isDrivableTile(getTileAt(nextTx, nextTy))
     ) {
+      // Cleanly U-turn onto the dedicated opposite one-way lane center (never head-on into same lane!)
+      const prevDir = v.aiDir;
       v.aiDir = (v.aiDir * -1) as 1 | -1;
       v.angle =
         v.aiAxis === 'h'
@@ -1469,14 +1542,22 @@ export function stepWorldSimulation(
           ? Math.PI / 2
           : -Math.PI / 2;
       if (v.aiAxis === 'h') {
-        const shiftY = v.y + v.aiDir * 10;
-        if (isDrivableTile(getTileAt(Math.floor(v.x / TILE_SIZE), Math.floor(shiftY / TILE_SIZE)))) {
-          v.y = shiftY;
+        // Eastbound (aiDir=1) -> south lane (+1 tile); Westbound (aiDir=-1) -> north lane (-1 tile)
+        const targetTy = Math.floor(v.y / TILE_SIZE) + (prevDir === 1 ? -1 : 1);
+        const curTx = Math.floor(v.x / TILE_SIZE);
+        if (isDrivableTile(getTileAt(curTx, targetTy))) {
+          v.y = targetTy * TILE_SIZE + TILE_SIZE * 0.5;
         }
       } else {
-        const shiftX = v.x - v.aiDir * 10;
-        if (isDrivableTile(getTileAt(Math.floor(shiftX / TILE_SIZE), Math.floor(v.y / TILE_SIZE)))) {
-          v.x = shiftX;
+        // Southbound (aiDir=1) -> east lane; Northbound (aiDir=-1) -> west lane
+        const curTy = Math.floor(v.y / TILE_SIZE);
+        const curTx = Math.floor(v.x / TILE_SIZE);
+        const shiftTiles = prevDir === 1 ? -2 : 2;
+        const altShift = prevDir === 1 ? -1 : 1;
+        if (isDrivableTile(getTileAt(curTx + shiftTiles, curTy))) {
+          v.x = (curTx + shiftTiles) * TILE_SIZE + TILE_SIZE * 0.5;
+        } else if (isDrivableTile(getTileAt(curTx + altShift, curTy))) {
+          v.x = (curTx + altShift) * TILE_SIZE + TILE_SIZE * 0.5;
         }
       }
     } else {
@@ -1523,6 +1604,121 @@ export function stepWorldSimulation(
     onTriggerDynamicEvent();
   }
 
+  // ======================================================
+  // 11:00 PM HIDDEN MIDNIGHT JEEPNEY EASTER EGG LOGIC
+  // ======================================================
+  const egg = world.midnightEgg;
+  if (egg.phase === 'wiggling') {
+    const timerDt = Math.min(Math.max(rawDt, 0.008), 0.5);
+    egg.active = true;
+    egg.wiggleTimer = Math.max(0, egg.wiggleTimer - timerDt);
+    egg.wiggleElapsed += timerDt;
+
+    // Lively 10-second side-to-side suspension roll & vertical bounce!
+    const freq = 14.5;
+    egg.roll = Math.sin(egg.wiggleElapsed * freq) * 0.21;
+    egg.bounceY = Math.abs(Math.sin(egg.wiggleElapsed * freq)) * 2.2;
+
+    // Keep player inside the rocking midnight jeepney
+    world.player.x = egg.jeepX;
+    world.player.y = egg.jeepY;
+    world.player.zHeight = 0;
+    world.player.vx = 0;
+    world.player.vy = 0;
+    world.nearbyLandmark = null;
+    world.nearbyVehicle = null;
+    world.nearbyNpc = null;
+
+    // Floating pink/gold/violet heart-sparkle particles rising above the jeepney
+    if (Math.random() < dt * 16) {
+      const colors = ['#f472b6', '#facc15', '#c084fc', '#fb7185'];
+      spawnParticle(
+        world,
+        egg.jeepX + (Math.random() - 0.5) * 28,
+        egg.jeepY + (Math.random() - 0.5) * 16,
+        (Math.random() - 0.5) * 24,
+        (Math.random() - 0.5) * 24,
+        0.95,
+        3.2,
+        colors[Math.floor(Math.random() * colors.length)],
+        24 + Math.random() * 8,
+        32 + Math.random() * 20
+      );
+    }
+
+    const camLerpWig = 1 - Math.exp(-7.5 * dt);
+    world.cameraX += (egg.jeepX - world.cameraX) * camLerpWig;
+    world.cameraY += (egg.jeepY - world.cameraY) * camLerpWig;
+
+    if (egg.wiggleTimer <= 0) {
+      // After 10 seconds, the mysterious jeepney & Luna vanish completely into the Manila night!
+      egg.phase = 'vanished';
+      egg.active = false;
+      egg.roll = 0;
+      egg.bounceY = 0;
+
+      // Magical neon smoke & sparkle vanish burst!
+      for (let k = 0; k < 24; k++) {
+        const ang = (k / 24) * Math.PI * 2;
+        const spd = 45 + Math.random() * 85;
+        spawnParticle(
+          world,
+          egg.jeepX + (Math.random() - 0.5) * 24,
+          egg.jeepY + (Math.random() - 0.5) * 14,
+          Math.cos(ang) * spd,
+          Math.sin(ang) * spd,
+          0.9 + Math.random() * 0.4,
+          4.2,
+          k % 2 === 0 ? '#e879f9' : '#fde047',
+          10 + Math.random() * 14,
+          40 + Math.random() * 45
+        );
+      }
+
+      // Safely set student back on the walkable sidewalk facing the now-empty road
+      world.player.x = MIDNIGHT_EXIT_POS.x;
+      world.player.y = MIDNIGHT_EXIT_POS.y;
+      world.player.zHeight = 0;
+      world.player.facingX = 0;
+      world.player.facingY = -1;
+      world.trauma = Math.min(1, world.trauma + 0.28);
+      audioEngine.playVictory();
+      onCompleteMidnightEgg?.();
+    }
+    return;
+  }
+
+  const shouldShowEgg =
+    isMidnightEasterEggWindow(progress.hour) && !progress.dailyCaps.midnightJeepUsedToday;
+  if (shouldShowEgg) {
+    if (!egg.active) {
+      egg.active = true;
+      egg.phase = 'idle';
+      egg.roll = 0;
+      egg.bounceY = 0;
+      if (egg.announcedDay !== progress.day) {
+        egg.announcedDay = progress.day;
+        // Silently spawn with zero in-game announcement so the easter egg stays genuinely hidden!
+        onMidnightJeepSpawned?.();
+      }
+    }
+    // Luna smoothly turns toward the player when nearby
+    const dxLuna = world.player.x - egg.npc.x;
+    const dyLuna = world.player.y - egg.npc.y;
+    const dLuna = Math.hypot(dxLuna, dyLuna);
+    if (dLuna < 85 && dLuna > 0.1) {
+      egg.npc.facingX = dxLuna / dLuna;
+      egg.npc.facingY = dyLuna / dLuna;
+    }
+  } else {
+    egg.active = false;
+    egg.roll = 0;
+    egg.bounceY = 0;
+    if (!progress.dailyCaps.midnightJeepUsedToday) {
+      egg.phase = 'idle';
+    }
+  }
+
   const player = world.player;
   const activeVehicle = player.inVehicleId
     ? world.vehicles.find((v) => v.id === player.inVehicleId) ?? null
@@ -1563,6 +1759,16 @@ export function stepWorldSimulation(
         nearestNpc = npc;
       }
     }
+    // Check 11 PM Hidden Midnight Jeepney + Luna proximity (either Luna OR the parked neon jeep!)
+    if (egg.active && egg.phase === 'idle') {
+      const dNpc = Math.hypot(egg.npc.x - player.x, egg.npc.y - player.y);
+      const dJeep = Math.hypot(egg.jeepX - player.x, egg.jeepY - player.y);
+      const bestEggDist = Math.min(dNpc, dJeep);
+      if (bestEggDist < 54 && bestEggDist < nearestNpcDist + 16) {
+        nearestNpcDist = bestEggDist;
+        nearestNpc = egg.npc;
+      }
+    }
   }
   world.nearbyNpc = nearestNpc;
 
@@ -1588,14 +1794,16 @@ export function stepWorldSimulation(
 
   // Handle Interact / Enter / Exit Vehicle / Talk to NPC (`E`)
   if (input.interactJustPressed) {
+    const isHiddenLuna = nearestNpc?.id === MIDNIGHT_JEEP_NPC_ID;
     if (activeVehicle) {
       exitPlayerVehicle(world);
       audioEngine.playClick();
-    } else if (nearestNpc && (!nearestLm || nearestNpcDist < nearestLmDist - 12)) {
+    } else if (isHiddenLuna && nearestNpc) {
       audioEngine.playClick();
       onInteractNpc?.(nearestNpc);
       return;
-    } else if (nearestLm && (!nearestVeh || nearestLmDist < 54)) {
+    } else if (nearestLm && (!nearestVeh || nearestLmDist < 58)) {
+      // Prioritize Landmark entrances cleanly so strolling street NPCs NEVER hijack missions or buildings!
       audioEngine.playClick();
       onInteractLandmark(nearestLm);
       return;

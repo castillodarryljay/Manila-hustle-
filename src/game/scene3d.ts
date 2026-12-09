@@ -143,6 +143,10 @@ export class Manila3DScene {
   private readonly vehicleRigs = new Map<string, VehicleRig>();
   private readonly manilaNpcRigs = new Map<string, NpcRig>();
   private readonly schoolNpcRigs = new Map<string, NpcRig>();
+  private midnightJeepRig: VehicleRig | null = null;
+  private midnightNpcRig: NpcRig | null = null;
+  private midnightUnderglow: THREE.Mesh | null = null;
+  private midnightGlowLight: THREE.PointLight | null = null;
   private readonly particleMesh: THREE.InstancedMesh;
   private readonly dummy = new THREE.Object3D();
   private readonly tmpColor = new THREE.Color();
@@ -747,34 +751,46 @@ export class Manila3DScene {
 
       // Iconic Tall Central University Clocktower (Hero Spawn Sightline Landmark!)
       const tower = new THREE.Mesh(new THREE.BoxGeometry(7.2, 18.0, 7.2), wallMat);
-      tower.position.set(0, mainH + 9.0, -dM * 0.14);
+      tower.position.set(0, mainH + 1.5 + 9.0, -dM * 0.14);
       tower.castShadow = !this.isSoftwareGl;
       group.add(tower);
 
-      const towerCap = new THREE.Mesh(new THREE.ConeGeometry(5.8, 6.6, 4), roofMat);
+      const towerCap = new THREE.Mesh(new THREE.ConeGeometry(5.6, 6.6, 4), roofMat);
       towerCap.rotation.y = Math.PI / 4;
-      towerCap.position.set(0, mainH + 21.0, -dM * 0.14);
+      towerCap.position.set(0, mainH + 1.5 + 18.0 + 3.3, -dM * 0.14);
       group.add(towerCap);
 
       // Glowing Clock Faces (North & South)
       const clockGeo = new THREE.CylinderGeometry(1.9, 1.9, 0.35, 12);
       clockGeo.rotateX(Math.PI / 2);
       const clockN = new THREE.Mesh(clockGeo, goldMat);
-      clockN.position.set(0, mainH + 14.2, -dM * 0.14 - 3.65);
+      clockN.position.set(0, mainH + 1.5 + 14.2, -dM * 0.14 - 3.65);
       group.add(clockN);
       const clockS = new THREE.Mesh(clockGeo, goldMat);
-      clockS.position.set(0, mainH + 14.2, -dM * 0.14 + 3.65);
+      clockS.position.set(0, mainH + 1.5 + 14.2, -dM * 0.14 + 3.65);
       group.add(clockS);
 
       // Grand Neoclassical Entrance Portico Columns along España side (North edge -Z)
+      const porticoZ = -dM * 0.5 - 0.35;
       for (let i = -3; i <= 3; i++) {
         const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.52, 9.2, 8), trimMat);
-        pillar.position.set(i * 3.2, 4.6, -dM * 0.5 - 0.25);
+        pillar.position.set(i * 3.2, 4.6, porticoZ);
         group.add(pillar);
       }
-      const archBanner = new THREE.Mesh(new THREE.BoxGeometry(22.5, 2.0, 1.3), roofMat);
-      archBanner.position.set(0, 9.8, -dM * 0.5 - 0.25);
+      const archBanner = new THREE.Mesh(new THREE.BoxGeometry(22.4, 1.8, 1.8), trimMat);
+      archBanner.position.set(0, 10.1, porticoZ);
       group.add(archBanner);
+
+      const extGableShape = new THREE.Shape();
+      extGableShape.moveTo(-11.6, 0);
+      extGableShape.lineTo(0, 3.1);
+      extGableShape.lineTo(11.6, 0);
+      extGableShape.closePath();
+      const extGableGeo = new THREE.ExtrudeGeometry(extGableShape, { depth: 2.1, bevelEnabled: false });
+      extGableGeo.translate(0, 0, -1.05);
+      const extPediment = new THREE.Mesh(extGableGeo, roofMat);
+      extPediment.position.set(0, 11.0, porticoZ);
+      group.add(extPediment);
     } else if (lm.id === 'sampaloc_dorm') {
       // Aling Nena's 3-Story Sampaloc Bedspace (true 11.4m height, balcony & overhead blue water tank!)
       const h = 11.4;
@@ -1446,6 +1462,18 @@ export class Manila3DScene {
     hair.position.set(-0.02, 1.6, 0);
     root.add(hair);
 
+    // Stylish long flowing hair for Luna (11 PM Midnight Jeepney Muse!)
+    if (npc.id === 'npc_midnight_luna') {
+      const longBack = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.54, 0.4), hairMat);
+      longBack.position.set(-0.19, 1.32, 0);
+      root.add(longBack);
+      const sideL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.38, 0.08), hairMat);
+      sideL.position.set(0.02, 1.36, -0.19);
+      const sideR = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.38, 0.08), hairMat);
+      sideR.position.set(0.02, 1.36, 0.19);
+      root.add(sideL, sideR);
+    }
+
     const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.06, 0.05), eyeMat);
     eyeL.position.set(0.165, 1.42, -0.075);
     const eyeR = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.06, 0.05), eyeMat);
@@ -2026,11 +2054,138 @@ export class Manila3DScene {
 
       // Sync Metro Manila Street Human NPCs!
       this.syncNpcList(world.npcs, this.manilaNpcRigs, this.manilaRoot);
+
+      // Sync 11:00 PM Hidden Neon Midnight Jeepney + Luna NPC!
+      const egg = world.midnightEgg;
+      if (egg.active) {
+        if (!this.midnightJeepRig) {
+          this.midnightJeepRig = this.buildVehicleRig({
+            id: 'v_midnight_secret_jeep',
+            kind: 'jeepney',
+            x: egg.jeepX,
+            y: egg.jeepY,
+            vx: 0,
+            vy: 0,
+            angle: egg.jeepAngle,
+            speed: 0,
+            maxSpeed: 0,
+            pitch: 0,
+            roll: 0,
+            bounceY: 0,
+            wheelSpin: 0,
+            drifting: false,
+            primaryColor: '#4c1d95',
+            accentColor: '#ec4899',
+            signboard: 'MIDNIGHT',
+            isPlayerDriven: false,
+            parkedByPlayer: true,
+            aiAxis: 'h',
+            aiDir: -1,
+            corridor: 'espana',
+            honkCooldown: 99,
+          });
+          // Add neon magenta/gold roof fairy lights & pulsing asphalt underglow!
+          const neonPinkMat = new THREE.MeshStandardMaterial({
+            color: '#f472b6',
+            emissive: '#ec4899',
+            emissiveIntensity: 2.2,
+            roughness: 0.2,
+          });
+          const neonGoldMat = new THREE.MeshStandardMaterial({
+            color: '#fef08a',
+            emissive: '#facc15',
+            emissiveIntensity: 1.9,
+            roughness: 0.2,
+          });
+          for (const sideZ of [-1.12, 1.12]) {
+            const strip = new THREE.Mesh(new THREE.BoxGeometry(4.3, 0.12, 0.1), neonPinkMat);
+            strip.position.set(-0.48, 2.38, sideZ);
+            this.midnightJeepRig.body.add(strip);
+            for (let lx = -2.2; lx <= 1.2; lx += 0.85) {
+              const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.11, 6, 6), neonGoldMat);
+              bulb.position.set(lx, 2.48, sideZ);
+              this.midnightJeepRig.body.add(bulb);
+            }
+          }
+          const underglow = new THREE.Mesh(
+            new THREE.RingGeometry(1.9, 3.3, 24),
+            new THREE.MeshBasicMaterial({
+              color: '#ec4899',
+              transparent: true,
+              opacity: 0.45,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+            })
+          );
+          underglow.rotation.x = -Math.PI / 2;
+          underglow.position.y = 0.06;
+          this.midnightJeepRig.root.add(underglow);
+          this.midnightUnderglow = underglow;
+
+          const glowLight = new THREE.PointLight('#f472b6', 2.4, 18, 1.4);
+          glowLight.position.set(0, 2.6, 0);
+          this.midnightJeepRig.root.add(glowLight);
+          this.midnightGlowLight = glowLight;
+        }
+        if (!this.midnightNpcRig) {
+          this.midnightNpcRig = this.buildNpcRig(egg.npc, this.manilaRoot);
+        }
+
+        this.midnightJeepRig.root.visible = true;
+        this.midnightJeepRig.root.position.set(egg.jeepX * WORLD_SCALE, 0, egg.jeepY * WORLD_SCALE);
+        this.midnightJeepRig.root.rotation.y = -egg.jeepAngle;
+        // Side-to-side rocking suspension roll + vertical bounce during the 10s wiggle!
+        this.midnightJeepRig.body.position.y = egg.bounceY * WORLD_SCALE;
+        this.midnightJeepRig.body.rotation.x = egg.roll;
+        this.midnightJeepRig.body.rotation.z =
+          egg.phase === 'wiggling' ? Math.sin(egg.wiggleElapsed * 7.2) * 0.05 : 0;
+        this.midnightJeepRig.headlightMat.emissiveIntensity =
+          egg.phase === 'wiggling' ? 3.2 : 2.2;
+        this.midnightJeepRig.taillightMat.emissiveIntensity =
+          egg.phase === 'wiggling' ? 2.8 : 1.8;
+
+        if (this.midnightUnderglow) {
+          const pulse =
+            egg.phase === 'wiggling'
+              ? 1 + Math.abs(Math.sin(egg.wiggleElapsed * 14.5)) * 0.25
+              : 1 + Math.sin(this.elapsed * 3.5) * 0.1;
+          this.midnightUnderglow.scale.set(pulse, pulse, 1);
+          this.midnightUnderglow.rotation.z = this.elapsed * (egg.phase === 'wiggling' ? 3.5 : 1.0);
+        }
+        if (this.midnightGlowLight) {
+          this.midnightGlowLight.intensity = egg.phase === 'wiggling' ? 4.2 : 2.4;
+        }
+
+        // Luna stands beside the jeepney when idle, and hops INSIDE (hidden!) while wiggling!
+        this.midnightNpcRig.root.visible = egg.phase === 'idle';
+        if (egg.phase === 'idle') {
+          this.midnightNpcRig.root.position.set(
+            egg.npc.x * WORLD_SCALE,
+            0,
+            egg.npc.y * WORLD_SCALE
+          );
+          this.midnightNpcRig.root.rotation.y = -Math.atan2(egg.npc.facingY, egg.npc.facingX);
+          // Playful welcoming wave/sway while waiting by her midnight jeepney
+          this.midnightNpcRig.rightArm.rotation.z = -0.35 + Math.sin(this.elapsed * 4.5) * 0.25;
+          this.midnightNpcRig.leftArm.rotation.z = 0.08;
+        }
+      } else {
+        if (this.midnightJeepRig) {
+          this.midnightJeepRig.root.visible = false;
+        }
+        if (this.midnightNpcRig) {
+          this.midnightNpcRig.root.visible = false;
+        }
+        if (this.midnightGlowLight) {
+          this.midnightGlowLight.intensity = 0;
+        }
+      }
     }
 
-    // Sync Customizable 3D HD-Pixel Student (hidden when driving OR in First-Person POV mode!)
+    // Sync Customizable 3D HD-Pixel Student (hidden when driving, inside wiggling 11 PM jeepney, OR in First-Person POV mode!)
     const p = world.player;
-    if (p.inVehicleId || (cameraMode === 'pov' && !isTitleTour)) {
+    const insideMidnightJeep = world.midnightEgg.phase === 'wiggling';
+    if (p.inVehicleId || insideMidnightJeep || (cameraMode === 'pov' && !isTitleTour)) {
       this.studentRig.root.visible = false;
     } else {
       this.studentRig.root.visible = true;
@@ -2253,6 +2408,19 @@ export class Manila3DScene {
       targetLook.set(cx, 4.5, cz);
       targetFov = 46;
       this.cameraForwardXZ = { x: 0, z: -1 };
+    } else if (world.midnightEgg.phase === 'wiggling' && world.activeMap === 'manila') {
+      // Cinematic 10-second exterior camera framing the rocking 11 PM neon jeepney side-to-side!
+      const jx = world.midnightEgg.jeepX * WORLD_SCALE;
+      const jz = world.midnightEgg.jeepY * WORLD_SCALE;
+      const orbit = 0.65 + Math.sin(world.midnightEgg.wiggleElapsed * 0.55) * 0.45;
+      targetPos.set(
+        jx + Math.cos(orbit) * 8.6,
+        3.6 + Math.abs(world.midnightEgg.roll) * 1.4,
+        jz + Math.sin(orbit) * 8.6
+      );
+      targetLook.set(jx, 1.45, jz);
+      targetFov = 48;
+      this.cameraForwardXZ = { x: -Math.cos(orbit), z: -Math.sin(orbit) };
     } else if (cameraMode === 'pov') {
       if (activeVeh) {
         this.chaseYaw = activeVeh.angle;

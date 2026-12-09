@@ -272,6 +272,8 @@ test('sleepAtDorm advances cleanly to 6:30 AM next morning and resets daily caps
       libraryStudiedToday: true,
       unwoundToday: true,
       sleptToday: false,
+      midnightJeepUsedToday: false,
+      dailyStoryCompletedToday: false,
     },
   };
   const morning = sleepAtDorm(tiredEvening, 'sampaloc_dorm');

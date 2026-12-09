@@ -209,7 +209,7 @@ export function buildEstablishmentInterior3D(
       roughness: 0.4,
     })
   );
-  exitHeader.position.set(midX, 3.9, exitZ);
+  exitHeader.position.set(midX, 4.16, exitZ);
   root.add(exitHeader);
 
   // 2. Theme-Specific 3D Props & Furniture (True Human-Scale!)
@@ -227,7 +227,7 @@ export function buildEstablishmentInterior3D(
       root.add(col);
     }
     const pediment = new THREE.Mesh(new THREE.BoxGeometry(16 * TILE_M, 1.1, 1.6), trimMat);
-    pediment.position.set(def.cols * 0.5 * TILE_M, 6.5, 1.3 * TILE_M);
+    pediment.position.set(def.cols * 0.5 * TILE_M, 6.75, 1.3 * TILE_M);
     root.add(pediment);
   } else if (def.theme === 'baywalk') {
     // Iconic Manila Baywalk Sunset Lamp Posts along the seawall!

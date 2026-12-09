@@ -16,6 +16,7 @@ import {
 import {
   getBackgroundMeta,
   getCourseMeta,
+  getDailyStoryForDay,
   ROMANCE_CHARACTERS,
   STORY_QUESTS,
 } from './storyData';
@@ -84,6 +85,12 @@ export function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));
 }
 
+export const MIDNIGHT_JEEP_COST_PHP = 150;
+export const MIDNIGHT_JEEP_COST_ENERGY = 18;
+export const MIDNIGHT_JEEP_MIN_ENERGY = 20;
+export const MIDNIGHT_JEEP_WIGGLE_SEC = 10;
+export const MIDNIGHT_JEEP_SOCIAL_REWARD = 14;
+
 export function createDailyCaps(day: number): DailyCapsState {
   return {
     day,
@@ -96,6 +103,8 @@ export function createDailyCaps(day: number): DailyCapsState {
     libraryStudiedToday: false,
     unwoundToday: false,
     sleptToday: false,
+    midnightJeepUsedToday: false,
+    dailyStoryCompletedToday: false,
   };
 }
 
@@ -638,6 +647,7 @@ export function sleepAtDorm(
     state.hour < 6.5 ? 6.5 - state.hour : 24 - state.hour + 6.5;
 
   let next = advanceGameTime(state, hoursUntilMorning);
+  const dailyStory = getDailyStoryForDay(next.day);
   next = {
     ...next,
     energy: clamp(next.energy + 68, 0, 100),
@@ -645,8 +655,56 @@ export function sleepAtDorm(
       ...next.dailyCaps,
       sleptToday: false, // Fresh morning; still blocked from re-sleeping by hour < 18 & energy > 65!
     },
-    lastToast: `Good morning! Day ${next.day} · 6:30 AM — rested and ready for Manila.`,
+    lastToast: `Good morning! ${dailyStory.headline}`,
   };
+  return checkEndConditions(next);
+}
+
+// ==========================================
+// 30-DAY UNIQUE DAILY STORY EXECUTOR
+// ==========================================
+
+export function canCompleteDailyStory(
+  state: StudentProgressState,
+  currentLandmarkId: string
+): ActionEligibility {
+  if (state.outcome !== 'none') {
+    return { ok: false, reason: 'Semester run has ended.' };
+  }
+  const story = getDailyStoryForDay(state.day);
+  if (story.targetLandmarkId !== currentLandmarkId) {
+    const lm = getLandmarkById(story.targetLandmarkId);
+    return { ok: false, reason: `Today’s story is at ${lm.shortName}.` };
+  }
+  if (state.dailyCaps.dailyStoryCompletedToday) {
+    return { ok: false, reason: `Day ${state.day} unique story already completed today!` };
+  }
+  return { ok: true };
+}
+
+export function completeDailyUniqueStory(
+  state: StudentProgressState,
+  currentLandmarkId: string
+): StudentProgressState {
+  const check = canCompleteDailyStory(state, currentLandmarkId);
+  if (!check.ok) {
+    return { ...state, lastToast: check.reason ?? 'Daily story unavailable.' };
+  }
+  const story = getDailyStoryForDay(state.day);
+  let next: StudentProgressState = {
+    ...state,
+    cash: state.cash + (story.rewardCash ?? 0),
+    energy: clamp(state.energy + (story.rewardEnergy ?? 0), 0, 100),
+    academics: clamp(state.academics + (story.rewardAcademics ?? 0), 0, 100),
+    social: clamp(state.social + (story.rewardSocial ?? 0), 0, 100),
+    weeklyProductiveActions: state.weeklyProductiveActions + 1,
+    dailyCaps: {
+      ...state.dailyCaps,
+      dailyStoryCompletedToday: true,
+    },
+    lastToast: story.completeToast,
+  };
+  next = advanceGameTime(next, 0.5);
   return checkEndConditions(next);
 }
 
@@ -848,6 +906,68 @@ export function goOnCampusDate(
     lastToast: `Great hangout with ${rc.name}! (+${rGain} Romance, +15 Energy, -₱90)`,
   };
   next = advanceGameTime(next, 1.5);
+  return checkEndConditions(next);
+}
+
+// ==========================================
+// 11:00 PM HIDDEN MIDNIGHT JEEPNEY EASTER EGG
+// ==========================================
+
+export function isMidnightEasterEggWindow(hour: number): boolean {
+  const h = ((hour % 24) + 24) % 24;
+  return h >= 23 || h < 1;
+}
+
+export function canAcceptMidnightJeepQuest(state: StudentProgressState): ActionEligibility {
+  if (state.outcome !== 'none') {
+    return { ok: false, reason: 'Semester run has already ended.' };
+  }
+  if (!isMidnightEasterEggWindow(state.hour)) {
+    return { ok: false, reason: 'The midnight jeepney only appears between 11:00 PM and 1:00 AM.' };
+  }
+  if (state.dailyCaps.midnightJeepUsedToday) {
+    return { ok: false, reason: 'The mysterious 11 PM jeepney already vanished for tonight.' };
+  }
+  if (state.cash < MIDNIGHT_JEEP_COST_PHP) {
+    return {
+      ok: false,
+      reason: `Need ₱${MIDNIGHT_JEEP_COST_PHP} for Luna’s midnight jeepney ride.`,
+    };
+  }
+  if (state.energy < MIDNIGHT_JEEP_MIN_ENERGY) {
+    return {
+      ok: false,
+      reason: `Too exhausted! Need at least ${MIDNIGHT_JEEP_MIN_ENERGY} Energy to hop inside.`,
+    };
+  }
+  return { ok: true };
+}
+
+export function acceptMidnightJeepQuest(state: StudentProgressState): StudentProgressState {
+  const check = canAcceptMidnightJeepQuest(state);
+  if (!check.ok) {
+    return { ...state, lastToast: check.reason ?? 'Cannot accept midnight ride right now.' };
+  }
+  return {
+    ...state,
+    cash: state.cash - MIDNIGHT_JEEP_COST_PHP,
+    energy: clamp(state.energy - MIDNIGHT_JEEP_COST_ENERGY, 1, 100),
+    dailyCaps: {
+      ...state.dailyCaps,
+      midnightJeepUsedToday: true,
+    },
+    lastToast: `Hopped into Luna’s neon jeepney! (-₱${MIDNIGHT_JEEP_COST_PHP}, -${MIDNIGHT_JEEP_COST_ENERGY} Energy)`,
+  };
+}
+
+export function completeMidnightJeepQuest(state: StudentProgressState): StudentProgressState {
+  if (state.outcome !== 'none') return state;
+  let next: StudentProgressState = {
+    ...state,
+    social: clamp(state.social + MIDNIGHT_JEEP_SOCIAL_REWARD, 0, 100),
+    lastToast: `The neon jeepney faded into the Manila night! (+${MIDNIGHT_JEEP_SOCIAL_REWARD} Social)`,
+  };
+  next = advanceGameTime(next, 0.5);
   return checkEndConditions(next);
 }
 
@@ -1100,20 +1220,24 @@ export function completeCurrentQuestStep(
     }
   }
 
-  // Handle Sleep Quest Step specially so the player wakes up on a fresh morning!
+  // Handle Sleep Quest Step specially so the player ALWAYS advances cleanly to a fresh morning (never blocked by normal-sleep hour gate)!
   if (quest.actionType === 'sleep') {
-    let rested = sleepAtDorm(state, currentLandmarkId);
+    const hoursUntilMorning =
+      state.hour < 6.5 ? 6.5 - state.hour : 24 - state.hour + 6.5;
+    let rested = advanceGameTime(state, hoursUntilMorning);
     if (rested.outcome !== 'none') {
       return rested;
     }
+    const nextDaily = getDailyStoryForDay(rested.day);
     rested = {
       ...rested,
+      energy: clamp(rested.energy + 68, 0, 100),
       storyIndex: Math.min(state.storyIndex + 1, STORY_QUESTS.length),
       completedMissions: state.completedMissions.includes(quest.id)
         ? state.completedMissions
         : [...state.completedMissions, quest.id],
       weeklyProductiveActions: rested.weeklyProductiveActions + 1,
-      lastToast: quest.completeToast,
+      lastToast: `${quest.completeToast} · ${nextDaily.headline}`,
     };
     return checkEndConditions(rested);
   }
@@ -1431,6 +1555,8 @@ export function parseVerifiedSave(raw: string): StudentProgressState | null {
         minigamesPlayed:
           typeof d.dailyCaps.minigamesPlayed === 'number' ? d.dailyCaps.minigamesPlayed : 0,
         libraryStudiedToday: Boolean(d.dailyCaps.libraryStudiedToday),
+        midnightJeepUsedToday: Boolean(d.dailyCaps.midnightJeepUsedToday),
+        dailyStoryCompletedToday: Boolean(d.dailyCaps.dailyStoryCompletedToday),
       },
     };
   } catch {
