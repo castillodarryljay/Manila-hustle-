@@ -214,6 +214,8 @@ describe('11 PM Hidden Midnight Jeepney Easter Egg', () => {
     assert.equal(isWorldPointSolid(MIDNIGHT_JEEP_POS.x, MIDNIGHT_JEEP_POS.y, 7), false);
     assert.equal(isWorldPointSolid(MIDNIGHT_LUNA_POS.x, MIDNIGHT_LUNA_POS.y, 7), false);
     assert.equal(isWorldPointSolid(MIDNIGHT_EXIT_POS.x, MIDNIGHT_EXIT_POS.y, 7), false);
+    // Tucked away on the secluded far-west side edge of Metro Manila (off main avenues)
+    assert.ok(MIDNIGHT_JEEP_POS.x < 14 * 24, 'Midnight jeepney should be hidden on the side edge of the map');
   });
 
   it('enforces 11 PM window, cash/energy cost, and once-per-night cap', () => {

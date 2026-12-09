@@ -346,10 +346,10 @@ export default function App() {
           if (params.get('map') === 'school') {
             enterSchoolMap(w);
           } else if (params.get('near_luna') === '1') {
-            w.player.x = MIDNIGHT_LUNA_POS.x - 24;
-            w.player.y = MIDNIGHT_LUNA_POS.y + 10;
-            w.player.facingX = 0.85;
-            w.player.facingY = -0.5;
+            w.player.x = MIDNIGHT_LUNA_POS.x + 22;
+            w.player.y = MIDNIGHT_LUNA_POS.y + 8;
+            w.player.facingX = -0.92;
+            w.player.facingY = -0.38;
             w.cameraX = w.player.x;
             w.cameraY = w.player.y;
           }

@@ -49,17 +49,18 @@ import {
 import { audioEngine } from './audio';
 
 export const MIDNIGHT_JEEP_NPC_ID = 'npc_midnight_luna';
+// Hidden along the secluded far-west Manila Bay shoreline (south end of Roxas Blvd, off all main routes!)
 export const MIDNIGHT_JEEP_POS = {
-  x: 50.5 * TILE_SIZE,
-  y: 12.2 * TILE_SIZE,
+  x: 11.2 * TILE_SIZE,
+  y: 80.5 * TILE_SIZE,
 };
 export const MIDNIGHT_LUNA_POS = {
-  x: 50.5 * TILE_SIZE,
-  y: 13.2 * TILE_SIZE,
+  x: 12.25 * TILE_SIZE,
+  y: 80.5 * TILE_SIZE,
 };
 export const MIDNIGHT_EXIT_POS = {
-  x: 50.5 * TILE_SIZE,
-  y: 13.35 * TILE_SIZE,
+  x: 12.4 * TILE_SIZE,
+  y: 80.5 * TILE_SIZE,
 };
 
 export interface Particle {
@@ -588,7 +589,7 @@ export function createInitialWorld(): WorldSimulation {
       wiggleElapsed: 0,
       jeepX: MIDNIGHT_JEEP_POS.x,
       jeepY: MIDNIGHT_JEEP_POS.y,
-      jeepAngle: Math.PI,
+      jeepAngle: -Math.PI / 2,
       roll: 0,
       bounceY: 0,
       announcedDay: 0,
@@ -600,8 +601,8 @@ export function createInitialWorld(): WorldSimulation {
         y: MIDNIGHT_LUNA_POS.y,
         homeX: MIDNIGHT_LUNA_POS.x,
         homeY: MIDNIGHT_LUNA_POS.y,
-        facingX: 0,
-        facingY: 1,
+        facingX: 1,
+        facingY: 0,
         walkDist: 0,
         speed: 0,
         patrolAxis: 'none',
@@ -1675,12 +1676,12 @@ export function stepWorldSimulation(
         );
       }
 
-      // Safely set student back on the walkable sidewalk facing the now-empty road
+      // Safely set student back on the walkable seaside edge facing the now-empty shoreline
       world.player.x = MIDNIGHT_EXIT_POS.x;
       world.player.y = MIDNIGHT_EXIT_POS.y;
       world.player.zHeight = 0;
-      world.player.facingX = 0;
-      world.player.facingY = -1;
+      world.player.facingX = -1;
+      world.player.facingY = 0;
       world.trauma = Math.min(1, world.trauma + 0.28);
       audioEngine.playVictory();
       onCompleteMidnightEgg?.();
