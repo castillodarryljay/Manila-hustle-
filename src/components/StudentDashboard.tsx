@@ -44,7 +44,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="portal-title"
-        className="pixel-panel w-full max-w-4xl max-h-[92vh] overflow-y-auto pixel-scroll p-4 sm:p-6 flex flex-col gap-4"
+        className="pixel-panel w-full max-w-4xl max-h-[92dvh] overflow-y-auto overflow-x-hidden pixel-scroll p-3.5 sm:p-6 flex flex-col gap-4"
       >
         {/* Top bar */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-700 pb-3">

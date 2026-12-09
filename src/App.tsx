@@ -994,10 +994,21 @@ export default function App() {
 
     let needsRender = true;
     const handleResize = () => {
-      scene3d.resize(window.innerWidth, window.innerHeight);
+      const nextW = Math.max(
+        1,
+        Math.round(mountEl.clientWidth || window.visualViewport?.width || window.innerWidth)
+      );
+      const nextH = Math.max(
+        1,
+        Math.round(mountEl.clientHeight || window.visualViewport?.height || window.innerHeight)
+      );
+      scene3d.resize(nextW, nextH);
       needsRender = true;
     };
+    handleResize();
     window.addEventListener('resize', handleResize);
+    window.addEventListener('orientationchange', handleResize);
+    window.visualViewport?.addEventListener('resize', handleResize);
 
     let disposed = false;
     let rafId = 0;
@@ -1175,6 +1186,8 @@ export default function App() {
       window.cancelAnimationFrame(rafId);
       window.clearTimeout(timerId);
       window.removeEventListener('resize', handleResize);
+      window.removeEventListener('orientationchange', handleResize);
+      window.visualViewport?.removeEventListener('resize', handleResize);
       mountEl.removeEventListener('pointerdown', onPointerDown);
       mountEl.removeEventListener('pointermove', onPointerMove);
       mountEl.removeEventListener('pointerup', onPointerEnd);
@@ -1623,7 +1636,7 @@ export default function App() {
   };
 
   return (
-    <main className="relative w-full h-full overflow-hidden bg-[#12161c]">
+    <main className="relative w-full h-[100dvh] overflow-hidden bg-[#12161c]">
       {/* Isolated Full-Viewport 3D HD-Pixel Open World Canvas (Drag/Swipe to look 360°) */}
       <div
         ref={canvasMountRef}
@@ -1737,13 +1750,20 @@ export default function App() {
         />
       )}
 
-      {/* NCR Geographic Map & Proximity-Checked Jeepney/LRT Transit Navigator */}
+      {/* Dynamic Interior Floorplan (School / Any Establishment) OR Metro Manila NCR Map */}
       {screen === 'playing' && activeModal === 'map' && (
         <TransitMapModal
+          activeMap={worldRef.current.activeMap}
+          activeInteriorId={worldRef.current.activeInteriorId}
           progress={progress}
           playerX={worldRef.current.player.x}
           playerY={worldRef.current.player.y}
+          playerFacingX={worldRef.current.player.facingX}
+          playerFacingY={worldRef.current.player.facingY}
+          schoolNpcs={worldRef.current.schoolNpcs}
+          interiorNpcs={worldRef.current.interiorNpcs}
           onBoardTransit={handleBoardTransit}
+          onExitInterior={handleQuickExitInterior}
           onClose={() => setActiveModal('none')}
         />
       )}

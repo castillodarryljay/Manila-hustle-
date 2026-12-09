@@ -23,10 +23,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onOpenSettings,
 }) => {
   return (
-    <div className="fixed inset-0 z-20 flex flex-col justify-between pointer-events-none">
+    <div className="fixed inset-0 z-20 flex flex-col justify-between pointer-events-none overflow-y-auto pixel-scroll safe-hud-pad">
       {/* Left-side calm dark gradient scrim preserving live Manila pixel world on right */}
       <div
-        className="absolute inset-0 pointer-events-none"
+        className="fixed inset-0 pointer-events-none"
         style={{
           background:
             'linear-gradient(90deg, rgba(12, 16, 22, 0.94) 0%, rgba(12, 16, 22, 0.78) 40%, rgba(12, 16, 22, 0.18) 72%, rgba(12, 16, 22, 0.35) 100%)',
@@ -34,7 +34,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       />
 
       {/* Top-right In-App PWA Install & Settings Utility Actions */}
-      <div className="relative z-10 flex items-center justify-end gap-2 px-4 sm:px-8 pt-4 pointer-events-auto">
+      <div className="relative z-10 flex items-center justify-end gap-2 px-2 sm:px-6 pt-1 sm:pt-2 pointer-events-auto shrink-0">
         <PWAInstallButton compact />
         <button
           type="button"
@@ -55,10 +55,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         </button>
       </div>
 
-      <div className="relative z-10 flex-1 flex items-center px-6 sm:px-12 lg:px-16">
+      <div className="relative z-10 flex-1 flex items-center px-3 sm:px-10 lg:px-14 py-4">
         <div className="max-w-lg w-full pointer-events-auto">
           {/* Bespoke inline SVG 8-bit Manila Jeepney Signboard Emblem Lockup */}
-          <div className="mb-6">
+          <div className="mb-4 sm:mb-6">
             <svg
               viewBox="0 0 420 132"
               className="w-full max-w-[400px] h-auto drop-shadow-[0_6px_0_rgba(0,0,0,0.85)]"
@@ -156,12 +156,15 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       </div>
 
       {/* Single flat borderless control-hint line in bottom safe margin */}
-      <div className="relative z-10 px-6 sm:px-12 pb-5 pt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300/90 font-mono-num">
-        <span>
+      <div className="relative z-10 px-3 sm:px-10 pb-2 pt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] sm:text-xs text-slate-300/90 font-mono-num shrink-0">
+        <span className="hidden sm:inline">
           WASD Move/Drive · Drag/Swipe 360° Look · C Camera (3D/POV/Iso) · Space Jump/Drift · E Interact · H Horn · M Map · R Radio · Tab Portal
         </span>
+        <span className="sm:hidden">
+          D-Pad Move · Swipe 360° Look · Tap Map &amp; ACT
+        </span>
         <span className="text-amber-300/90">
-          v{appVersion} · Press Enter or Space to Start
+          v{appVersion} · Tap Start or Press Enter
         </span>
       </div>
     </div>

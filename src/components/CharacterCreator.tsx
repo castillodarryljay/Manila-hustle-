@@ -132,7 +132,7 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="creator-modal-title"
-        className="pixel-panel w-full max-w-5xl max-h-[93vh] overflow-y-auto pixel-scroll p-4 sm:p-6 flex flex-col gap-5"
+        className="pixel-panel w-full max-w-5xl max-h-[93dvh] overflow-y-auto overflow-x-hidden pixel-scroll p-3.5 sm:p-6 flex flex-col gap-4 sm:gap-5"
       >
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-700 pb-3">

@@ -54,18 +54,26 @@ export const GameHud: React.FC<GameHudProps> = ({
   onVirtualHorn,
 }) => {
   const [showTouchPad, setShowTouchPad] = useState(false);
+  const [isShortViewport, setIsShortViewport] = useState(false);
 
   useEffect(() => {
-    const checkMobile = () => {
+    const checkViewport = () => {
+      const vw = window.visualViewport?.width ?? window.innerWidth;
+      const vh = window.visualViewport?.height ?? window.innerHeight;
       const isNarrowOrTouch =
-        window.innerWidth <= 860 ||
-        'ontouchstart' in window ||
-        navigator.maxTouchPoints > 0;
+        vw <= 900 || 'ontouchstart' in window || navigator.maxTouchPoints > 0;
       setShowTouchPad(isNarrowOrTouch);
+      setIsShortViewport(vh <= 500);
     };
-    checkMobile();
-    window.addEventListener('resize', checkMobile);
-    return () => window.removeEventListener('resize', checkMobile);
+    checkViewport();
+    window.addEventListener('resize', checkViewport);
+    window.addEventListener('orientationchange', checkViewport);
+    window.visualViewport?.addEventListener('resize', checkViewport);
+    return () => {
+      window.removeEventListener('resize', checkViewport);
+      window.removeEventListener('orientationchange', checkViewport);
+      window.visualViewport?.removeEventListener('resize', checkViewport);
+    };
   }, []);
 
   const stationMeta =
@@ -88,7 +96,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   });
 
   return (
-    <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-2.5 sm:p-4">
+    <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between safe-hud-pad overflow-hidden">
       {/* Low-energy peripheral warning vignette */}
       {energyLow && (
         <div
@@ -99,33 +107,37 @@ export const GameHud: React.FC<GameHudProps> = ({
         />
       )}
 
-      {/* TOP ROW: Compact Left Vitality/Mission Cluster & Right Clock/Radio/Utility Cluster */}
-      <div className="flex items-start justify-between gap-1.5 sm:gap-2 w-full min-w-0">
-        {/* Top-Left Student Status Cluster */}
-        <div className="pixel-panel px-2 py-1.5 sm:px-3.5 sm:py-2.5 w-[184px] sm:w-auto sm:max-w-[300px] shrink-0 pointer-events-auto">
-          <div className="flex items-baseline justify-between gap-1.5 sm:gap-3">
-            <div className="flex items-baseline gap-1">
+      {/* TOP ROW: Flexible Left Vitality/Mission Cluster & Right Clock/Radio/Utility Cluster */}
+      <div className="flex items-start justify-between gap-1.5 sm:gap-2.5 w-full min-w-0">
+        {/* Top-Left Student Status Cluster — Fluid on tiny phones (320-430px), crisp on tablet/desktop */}
+        <div
+          className={`pixel-panel flex-1 min-w-0 max-w-[52%] sm:flex-none sm:w-auto sm:max-w-[305px] pointer-events-auto ${
+            isShortViewport ? 'px-2 py-1' : 'px-2 py-1.5 sm:px-3.5 sm:py-2.5'
+          }`}
+        >
+          <div className="flex items-baseline justify-between gap-1 sm:gap-3 min-w-0">
+            <div className="flex items-baseline gap-1 min-w-0">
               <span className="hidden sm:inline text-[10px] font-pixel text-slate-400">PHP</span>
               <span
-                className={`font-mono-num text-sm sm:text-xl font-bold text-stroke-dark ${
+                className={`font-mono-num text-xs sm:text-xl font-bold text-stroke-dark truncate ${
                   hud.cash < 150 ? 'text-red-400' : 'text-amber-300'
                 }`}
               >
                 ₱{Math.round(hud.cash)}
               </span>
             </div>
-            <div className="flex items-baseline gap-1.5 sm:gap-2.5">
+            <div className="flex items-baseline gap-1 sm:gap-2.5 shrink-0">
               <div className="flex items-baseline gap-0.5 sm:gap-1">
-                <span className="text-[9px] sm:text-[10px] font-pixel text-slate-400">GWA</span>
+                <span className="text-[8.5px] sm:text-[10px] font-pixel text-slate-400">GWA</span>
                 <span
-                  className={`font-mono-num text-xs sm:text-base font-bold ${
+                  className={`font-mono-num text-[11px] sm:text-base font-bold ${
                     gwaDanger ? 'text-red-400' : 'text-emerald-300'
                   }`}
                 >
                   {hud.gwa.toFixed(2)}
                 </span>
               </div>
-              <div className="hidden sm:flex items-baseline gap-1">
+              <div className="hidden md:flex items-baseline gap-1">
                 <span className="text-[10px] font-pixel text-slate-400">SOC</span>
                 <span className="font-mono-num text-xs sm:text-sm font-bold text-rose-300">
                   {Math.round(hud.social)}
@@ -136,8 +148,8 @@ export const GameHud: React.FC<GameHudProps> = ({
 
           {/* Energy bar with text label */}
           <div className="mt-1 sm:mt-1.5 space-y-1">
-            <div className="flex items-center gap-1.5 sm:gap-2">
-              <span className="text-[9px] sm:text-[10px] font-pixel text-slate-300 w-7 sm:w-10">ENG</span>
+            <div className="flex items-center gap-1 sm:gap-2">
+              <span className="text-[8.5px] sm:text-[10px] font-pixel text-slate-300 w-6 sm:w-10 shrink-0">ENG</span>
               <div className="flex-1 h-2 sm:h-2.5 bg-slate-900 border border-slate-600 overflow-hidden">
                 <div
                   className={`h-full transition-transform duration-150 origin-left ${
@@ -146,42 +158,48 @@ export const GameHud: React.FC<GameHudProps> = ({
                   style={{ transform: `scaleX(${Math.max(0, Math.min(1, hud.energy / 100))})` }}
                 />
               </div>
-              <span className="font-mono-num text-[10px] sm:text-[11px] text-slate-200 w-6 sm:w-7 text-right">
+              <span className="font-mono-num text-[9.5px] sm:text-[11px] text-slate-200 w-5 sm:w-7 text-right shrink-0">
                 {Math.round(hud.energy)}
               </span>
             </div>
           </div>
 
           {/* Active Progressive Quest, Daily Unique Story & Optional Active Side-Hustle */}
-          <div className="mt-1.5 sm:mt-2 pt-1 sm:pt-1.5 border-t border-slate-700/90 text-[10px] sm:text-[11px] leading-tight space-y-1">
+          <div className="mt-1 sm:mt-2 pt-1 sm:pt-1.5 border-t border-slate-700/90 text-[9.5px] sm:text-[11px] leading-tight space-y-0.5 sm:space-y-1">
             <div>
               <div className="text-amber-300 font-pixel truncate">
-                Q{hud.questStepNumber}/{hud.totalQuestSteps} · {hud.missionTargetName} · {Math.round(hud.missionDistanceM)}m
+                Q{hud.questStepNumber}/{hud.totalQuestSteps} · {hud.missionTargetName}
+                {hud.activeMap === 'manila' ? ` · ${Math.round(hud.missionDistanceM)}m` : ''}
               </div>
-              <div className="text-slate-200 truncate mt-0.5">{hud.missionTitle}</div>
-            </div>
-            <div className="pt-1 border-t border-slate-800/90 text-[9.5px] sm:text-[10px] truncate">
-              <span className={hud.dailyStoryCompleted ? 'text-emerald-400 font-pixel' : 'text-emerald-300 font-pixel'}>
-                DAY {hud.day}:
-              </span>{' '}
-              <span className={hud.dailyStoryCompleted ? 'text-slate-400 line-through' : 'text-emerald-100'}>
-                {hud.dailyStoryTitle}
-              </span>
-              {!hud.dailyStoryCompleted && (
-                <span className="text-slate-400"> · {hud.dailyStoryTargetName}</span>
+              {!isShortViewport && (
+                <div className="text-slate-200 truncate mt-0.5">{hud.missionTitle}</div>
               )}
             </div>
+            {!isShortViewport && (
+              <div className="pt-0.5 sm:pt-1 border-t border-slate-800/90 text-[9px] sm:text-[10px] truncate">
+                <span className={hud.dailyStoryCompleted ? 'text-emerald-400 font-pixel' : 'text-emerald-300 font-pixel'}>
+                  DAY {hud.day}:
+                </span>{' '}
+                <span className={hud.dailyStoryCompleted ? 'text-slate-400 line-through' : 'text-emerald-100'}>
+                  {hud.dailyStoryTitle}
+                </span>
+                {!hud.dailyStoryCompleted && (
+                  <span className="hidden sm:inline text-slate-400"> · {hud.dailyStoryTargetName}</span>
+                )}
+              </div>
+            )}
             {hud.activeHustleTargetName && (
-              <div className="pt-1 border-t border-slate-800 text-cyan-300 font-pixel truncate">
-                HUSTLE · {hud.activeHustleTargetName} · {Math.round(hud.activeHustleDistanceM)}m
+              <div className="pt-0.5 sm:pt-1 border-t border-slate-800 text-cyan-300 font-pixel truncate">
+                HUSTLE · {hud.activeHustleTargetName}
+                {hud.activeMap === 'manila' ? ` · ${Math.round(hud.activeHustleDistanceM)}m` : ''}
               </div>
             )}
           </div>
         </div>
 
         {/* Top-Right Time, Weather, Radio & Utility Controls */}
-        <div className="flex flex-col items-end gap-1 sm:gap-1.5 min-w-0 max-w-[192px] sm:max-w-none pointer-events-auto">
-          <div className="flex items-center gap-1 sm:gap-1.5">
+        <div className="flex flex-col items-end gap-1 sm:gap-1.5 min-w-0 max-w-[46%] sm:max-w-none shrink-0 pointer-events-auto">
+          <div className="flex flex-wrap justify-end items-center gap-1 sm:gap-1.5">
             <button
               type="button"
               tabIndex={-1}
@@ -276,7 +294,8 @@ export const GameHud: React.FC<GameHudProps> = ({
 
           <div className="pixel-panel px-2 py-1 sm:px-2.5 sm:py-1.5 text-right text-[9.5px] sm:text-[11px] font-mono-num max-w-full">
             <div className="text-white font-bold truncate">
-              {hud.calendarWeekdayShort} {hud.calendarDateShort} · {formatManilaTime(hud.hour)} ·{' '}
+              <span className="hidden sm:inline">{hud.calendarWeekdayShort} </span>
+              {hud.calendarDateShort} · {formatManilaTime(hud.hour)} ·{' '}
               <span
                 className={
                   hud.weather === 'typhoon'
@@ -367,7 +386,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                 e.currentTarget.blur();
                 onVirtualInteract();
               }}
-              className="pixel-btn bg-amber-500 hover:bg-amber-400 text-slate-950 font-pixel text-[10px] sm:text-xs px-2.5 py-1.5 sm:px-3.5 sm:py-2 cursor-pointer max-w-[215px] sm:max-w-none truncate"
+              className="pixel-btn bg-amber-500 hover:bg-amber-400 text-slate-950 font-pixel text-[9px] sm:text-xs px-2 py-1.5 sm:px-3.5 sm:py-2 cursor-pointer max-w-[240px] sm:max-w-none truncate"
             >
               [E] {hud.interactPrompt}
             </button>
@@ -376,11 +395,13 @@ export const GameHud: React.FC<GameHudProps> = ({
           {showTouchPad && (
             <div
               className={`grid grid-cols-3 gap-1 select-none touch-none ${
-                touchPadSize === 'compact'
-                  ? 'w-28 h-28'
+                isShortViewport
+                  ? 'w-24 h-24'
+                  : touchPadSize === 'compact'
+                  ? 'w-24 h-24 sm:w-28 sm:h-28'
                   : touchPadSize === 'large'
-                  ? 'w-36 h-36'
-                  : 'w-32 h-32'
+                  ? 'w-32 h-32 sm:w-36 sm:h-36'
+                  : 'w-28 h-28 sm:w-32 sm:h-32'
               }`}
             >
               <div />
@@ -423,34 +444,36 @@ export const GameHud: React.FC<GameHudProps> = ({
             </div>
           )}
 
-          <div className="flex items-end gap-1.5 flex-wrap">
-            <div className="pixel-panel px-2.5 py-1.5 text-[11px] font-mono-num">
-              <div className="text-white font-semibold">
+          <div className="flex items-end gap-1.5 flex-wrap max-w-[230px] sm:max-w-[340px]">
+            <div className="pixel-panel px-2 py-1 sm:px-2.5 sm:py-1.5 text-[10px] sm:text-[11px] font-mono-num max-w-full">
+              <div className="text-white font-semibold truncate">
                 {hud.streetName} · {hud.districtName}
               </div>
-              <div className="text-slate-300 text-[10px] flex items-center gap-1.5 flex-wrap">
-                {hud.activeMap === 'school' ? (
-                  <span className="text-emerald-300">
-                    Campus Interior · Walk to Rooms &amp; Classmates
-                  </span>
-                ) : hud.activeMap === 'interior' ? (
-                  <span className="text-sky-300">
-                    {hud.activeInteriorName ?? 'Establishment'} · Walk to Stations &amp; NPCs
-                  </span>
-                ) : (
-                  <>
-                    <span>Traffic: {hud.congestionLevel}</span>
-                    {hud.inVehicle && (
-                      <span>
-                        · {hud.vehicleLabel} ({Math.round(hud.speedKph)} km/h)
-                      </span>
-                    )}
-                    {hud.drifting && (
-                      <span className="text-amber-300 font-pixel">· DRIFT!</span>
-                    )}
-                  </>
-                )}
-              </div>
+              {!isShortViewport && (
+                <div className="text-slate-300 text-[9.5px] sm:text-[10px] flex items-center gap-1.5 flex-wrap">
+                  {hud.activeMap === 'school' ? (
+                    <span className="text-emerald-300">
+                      Campus Interior · Walk to Rooms &amp; Classmates
+                    </span>
+                  ) : hud.activeMap === 'interior' ? (
+                    <span className="text-sky-300">
+                      {hud.activeInteriorName ?? 'Establishment'} · Walk to Stations &amp; NPCs
+                    </span>
+                  ) : (
+                    <>
+                      <span>Traffic: {hud.congestionLevel}</span>
+                      {hud.inVehicle && (
+                        <span>
+                          · {hud.vehicleLabel} ({Math.round(hud.speedKph)} km/h)
+                        </span>
+                      )}
+                      {hud.drifting && (
+                        <span className="text-amber-300 font-pixel">· DRIFT!</span>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
             </div>
 
             {(hud.activeMap === 'school' || hud.activeMap === 'interior') && (
@@ -515,7 +538,13 @@ export const GameHud: React.FC<GameHudProps> = ({
             <button
               type="button"
               tabIndex={-1}
-              aria-label="Open Full NCR Transit Map"
+              aria-label={
+                hud.activeMap === 'school'
+                  ? 'Open U-Belt Campus Floorplan Map'
+                  : hud.activeMap === 'interior'
+                  ? `Open ${hud.activeInteriorName ?? 'Interior'} Floorplan Map`
+                  : 'Open Full NCR Transit Map'
+              }
               onClick={(e) => {
                 e.currentTarget.blur();
                 onOpenMap();
@@ -526,14 +555,22 @@ export const GameHud: React.FC<GameHudProps> = ({
                 ref={minimapCanvasRef}
                 width={140}
                 height={110}
-                className="w-[112px] h-[88px] sm:w-[140px] sm:h-[110px] block pixel-canvas"
+                className={`block pixel-canvas ${
+                  isShortViewport
+                    ? 'w-[84px] h-[66px]'
+                    : 'w-[96px] h-[76px] sm:w-[140px] sm:h-[110px]'
+                }`}
               />
-              <div className="text-[9px] font-pixel text-amber-300 text-center pt-0.5 truncate max-w-[140px]">
+              <div
+                className={`text-[8.5px] sm:text-[9px] font-pixel text-amber-300 text-center pt-0.5 truncate ${
+                  isShortViewport ? 'max-w-[84px]' : 'max-w-[96px] sm:max-w-[140px]'
+                }`}
+              >
                 {hud.activeMap === 'school'
-                  ? 'SCHOOL MAP · CAMPUS'
+                  ? 'SCHOOL MAP'
                   : hud.activeMap === 'interior'
-                  ? `${(hud.activeInteriorName ?? 'INTERIOR').toUpperCase()} · MAP`
-                  : 'NCR RADAR · TAP MAP'}
+                  ? `${(hud.activeInteriorName ?? 'INTERIOR').toUpperCase()}`
+                  : 'NCR RADAR'}
               </div>
             </button>
           )}

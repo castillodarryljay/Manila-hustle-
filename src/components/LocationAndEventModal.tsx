@@ -226,7 +226,7 @@ export const LocationAndEventModal: React.FC<LocationAndEventModalProps> = ({
           role="dialog"
           aria-modal="true"
           aria-labelledby="quiz-modal-title"
-          className="pixel-panel-warm w-full max-w-xl max-h-[90vh] overflow-y-auto pixel-scroll p-5 sm:p-6 flex flex-col gap-4"
+          className="pixel-panel-warm w-full max-w-xl max-h-[92dvh] overflow-y-auto overflow-x-hidden pixel-scroll p-4 sm:p-6 flex flex-col gap-4"
         >
           <div className="flex items-start justify-between gap-3 border-b border-slate-700 pb-3">
             <div>
@@ -332,7 +332,7 @@ export const LocationAndEventModal: React.FC<LocationAndEventModalProps> = ({
           role="dialog"
           aria-modal="true"
           aria-labelledby="school-zone-modal-title"
-          className="pixel-panel w-full max-w-xl max-h-[90vh] overflow-y-auto pixel-scroll p-5 sm:p-6 flex flex-col gap-4"
+          className="pixel-panel w-full max-w-xl max-h-[92dvh] overflow-y-auto overflow-x-hidden pixel-scroll p-4 sm:p-6 flex flex-col gap-4"
         >
           <div className="flex items-start justify-between gap-3 border-b border-slate-700 pb-3">
             <div>
@@ -547,7 +547,7 @@ export const LocationAndEventModal: React.FC<LocationAndEventModalProps> = ({
           role="dialog"
           aria-modal="true"
           aria-labelledby="interior-zone-modal-title"
-          className="pixel-panel w-full max-w-xl max-h-[90vh] overflow-y-auto pixel-scroll p-5 sm:p-6 flex flex-col gap-4"
+          className="pixel-panel w-full max-w-xl max-h-[92dvh] overflow-y-auto overflow-x-hidden pixel-scroll p-4 sm:p-6 flex flex-col gap-4"
         >
           <div className="flex items-start justify-between gap-3 border-b border-slate-700 pb-3">
             <div>
@@ -862,7 +862,7 @@ export const LocationAndEventModal: React.FC<LocationAndEventModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="landmark-modal-title"
-        className="pixel-panel w-full max-w-xl max-h-[90vh] overflow-y-auto pixel-scroll p-5 sm:p-6 flex flex-col gap-4"
+        className="pixel-panel w-full max-w-xl max-h-[92dvh] overflow-y-auto overflow-x-hidden pixel-scroll p-4 sm:p-6 flex flex-col gap-4"
       >
         <div className="flex items-start justify-between gap-3 border-b border-slate-700 pb-3">
           <div>

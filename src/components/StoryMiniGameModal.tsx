@@ -72,7 +72,7 @@ export const StoryMiniGameModal: React.FC<StoryMiniGameModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="minigame-modal-title"
-        className="pixel-panel-warm w-full max-w-2xl max-h-[92vh] overflow-y-auto pixel-scroll p-4 sm:p-6 flex flex-col gap-4"
+        className="pixel-panel-warm w-full max-w-2xl max-h-[92dvh] overflow-y-auto overflow-x-hidden pixel-scroll p-3.5 sm:p-6 flex flex-col gap-4"
       >
         {/* Header */}
         <div className="flex items-start justify-between gap-3 border-b border-slate-700 pb-3">
